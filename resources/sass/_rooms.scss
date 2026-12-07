@@ -1,0 +1,279 @@
+html,
+body {
+    min-height: 100%;
+    background-color: #15162b;
+}
+
+.room-shell {
+    width: 100%;
+    max-width: 1120px;
+    min-height: calc(100vh - 3rem);
+    margin: 0 auto 1.5rem;
+    padding: clamp(1rem, 4vw, 2rem);
+    border-radius: 1.3rem;
+    color: #fff5df;
+    background: #101128;
+    font-family: system-ui, sans-serif;
+
+    &.room-shell-player { max-width: 500px; }
+    h1 { font-size: clamp(1.85rem, 6vw, 3rem); line-height: 1.12; }
+    h2 { font-size: 1.2rem; }
+    h3 { font-size: 1rem; overflow-wrap: anywhere; }
+    a { color: #ffdc86; }
+    :focus-visible { outline: 3px solid #9df6f6; outline-offset: 3px; }
+
+    button {
+        min-height: 44px;
+        padding: .6rem 1rem;
+        border: 0;
+        border-radius: .65rem;
+        color: #2b1b29;
+        background: #f8ce68;
+        font-weight: 800;
+
+        &:disabled { opacity: .58; cursor: default; }
+        &.room-secondary { background: #383259; color: #fff5df; }
+    }
+
+    input:not(.MuiInputBase-input) {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin: .25rem 0 .75rem;
+        padding: .6rem .75rem;
+        border: 1px solid #817aa1;
+        border-radius: .65rem;
+        color: #fff;
+        background: #101128;
+        font-size: 1rem;
+    }
+}
+
+.room-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-bottom: 1.5rem;
+    font-weight: 850;
+}
+
+.room-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-width: 0;
+
+    img { display: block; object-fit: contain; }
+}
+
+.room-brand-icon {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+}
+
+.room-brand-title {
+    width: clamp(110px, 38vw, 184px);
+    max-width: calc(100% - 52px);
+    height: auto;
+}
+
+.room-header span, .room-tag {
+    color: #ffdc86;
+    font-size: .85rem;
+}
+
+.room-dashboard {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) 2fr;
+    gap: 1rem;
+}
+
+.room-panel, .room-preview {
+    padding: 1rem;
+    border: 1px solid #46416d;
+    border-radius: 1rem;
+    background: #1c1b38;
+}
+
+.room-players {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: .75rem;
+}
+
+.room-preview { background: #14152d; }
+.room-preview .room-stage { min-height: 175px; }
+
+.room-qr {
+    width: fit-content;
+    margin: .85rem 0;
+    overflow: hidden;
+    border-radius: .6rem;
+    background: #fff;
+
+    svg { display: block; }
+}
+
+.room-help, .room-status {
+    margin: .65rem 0;
+    color: #d5cee8;
+    font-size: .9rem;
+}
+
+.room-error { margin-top: .65rem; color: #ffb9af; }
+
+.room-stage {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: flex-end;
+    min-height: clamp(260px, 45vh, 440px);
+    overflow: hidden;
+    margin-bottom: .75rem;
+    padding: .75rem;
+    border: 1px solid #57618b;
+    border-radius: .9rem;
+    background: radial-gradient(ellipse at 50% 35%, #2a5264, #11172e 70%);
+
+    canvas, video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+    }
+    video { object-fit: contain; }
+}
+
+.room-stage-content {
+    position: relative;
+    width: 100%;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.room-rune {
+    display: inline-block;
+    max-width: 100%;
+    padding: .65rem .8rem;
+    border: 1px solid #87e3e6;
+    border-radius: .65rem;
+    color: #fff5df;
+    background: #101f38ed;
+
+    span { display: block; color: #9df6f6; font-size: .78rem; font-weight: 800; }
+    strong { font-size: 1.05rem; }
+}
+
+.room-scan-frame {
+    position: absolute;
+    top: 44%;
+    left: 50%;
+    width: 28%;
+    max-width: 125px;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border: 2px dashed #87e3e6;
+    border-radius: .6rem;
+}
+
+.room-answer button + button { margin-left: .5rem; }
+
+@media (max-width: 680px) {
+    .room-dashboard { grid-template-columns: 1fr; }
+}
+
+.room-home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(130px, 39%);
+    align-items: center;
+    gap: 1rem;
+    padding: clamp(1rem, 5vw, 3rem);
+    background: radial-gradient(ellipse at 77% 35%, #294d63, #1c1b38 65%);
+}
+
+.room-home-intro { min-width: 0; }
+
+.room-home-map {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 330px;
+    justify-self: center;
+    filter: drop-shadow(0 12px 15px #0c102a99);
+}
+
+.room-shell .room-link-button {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 44px;
+    padding: .6rem 1rem;
+    border-radius: .65rem;
+    color: #2b1b29;
+    background: #f8ce68;
+    font-weight: 800;
+    text-decoration: none;
+}
+
+.room-home-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    gap: .75rem;
+    margin-top: 1rem;
+
+    a {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        color: #fff5df;
+        font-weight: 800;
+        text-decoration: none;
+        &:hover { border-color: #9df6f6; }
+    }
+
+    span { color: #ffdc86; }
+}
+
+.room-editor-card {
+    color: #fff5df;
+    background: #1c1b38;
+}
+
+.room-editor-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    align-items: start;
+    gap: .75rem;
+    margin: .5rem 0 1rem;
+
+    .MuiFormControl-root { min-width: 0; }
+}
+
+.room-shell .room-editor-actions { margin-top: .5rem; }
+
+.room-quest-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: .75rem;
+
+    .room-qr { margin: 0; }
+    p { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+
+.room-solo { margin-top: 1rem; }
+.room-solo-camera {
+    max-width: 100%;
+    overflow: hidden;
+    border: 1px solid #87e3e6;
+    border-radius: .65rem;
+
+    video { display: block; max-width: 100%; height: auto; }
+}
+
+@media (max-width: 480px) {
+    .room-home-hero { grid-template-columns: 1fr; }
+    .room-home-map { max-width: 200px; grid-row: 1; }
+}

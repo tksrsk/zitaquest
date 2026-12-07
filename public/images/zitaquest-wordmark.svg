@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 428 84">
+  <defs>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#fff2b5"/>
+      <stop offset=".52" stop-color="#ffd578"/>
+      <stop offset="1" stop-color="#f6a955"/>
+    </linearGradient>
+    <g id="kana" fill="none" stroke-linecap="square" stroke-linejoin="bevel">
+      <path d="m13 20 12 5m-19 9 13 5M13 57l15-3 16-9 15-16M43 11l4 7m7-10 4 7"/>
+      <path transform="translate(70 0)" d="M21 15 14 29 6 37m12-15h33l-4 13-10 14-20 12m1-27 15 9"/>
+      <path transform="translate(140 0)" d="M22 14 14 29 5 37m15-15h34l-5 13-10 14-22 12"/>
+      <path transform="translate(210 0)" d="M10 23h43m-20 0v31M7 55h48"/>
+      <path transform="translate(280 0)" d="M13 21h39l-4 10-12 13-23 15m24-16 17 14"/>
+      <path transform="translate(350 0)" d="M24 15v44m1-30 24 12"/>
+    </g>
+  </defs>
+  <g transform="translate(4 4)">
+    <use href="#kana" x="2" y="6" stroke="#060c22" stroke-width="17"/>
+    <use href="#kana" stroke="#694534" stroke-width="14"/>
+    <use href="#kana" stroke="url(#brass)" stroke-width="9"/>
+    <path d="m412 8 2.6 5.4 5.4 2.6-5.4 2.6-2.6 5.4-2.6-5.4-5.4-2.6 5.4-2.6Z" fill="#9af4f0"/>
+  </g>
+</svg>

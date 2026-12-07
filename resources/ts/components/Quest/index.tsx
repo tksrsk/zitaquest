@@ -1,29 +1,44 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Shell } from "../Room/Shell";
+import { LegacyTheme } from "../LegacyTheme";
 
-import { Grid, Button, Breadcrumbs, Typography, Snackbar } from "@material-ui/core";
+import { Grid, Button, Snackbar } from "@material-ui/core";
 
 import { QuestService, IQuest } from "../../service/Quest";
+import { QuestionService, IQuestion } from "../../service/Question";
 import { QuestDetailComponent } from "./Detail";
 
 interface Props {
 }
 
 interface States {
-  error: boolean;
+  error: string;
+  loading: boolean;
+  failed: boolean;
   quests: IQuest[];
+  questions: Record<string, IQuestion>;
 }
 
 export class QuestComponent extends React.Component<Props, States> {
   private questService: QuestService = new QuestService;
 
-  constructor(props: Props) {
-    super(props);
+  private requested = false;
+  state: States = { error: "", loading: true, failed: false, quests: [], questions: {} };
 
-    this.state = { error: false, quests: [] };
-    this.questService.list().then(res => {
-      this.setState({ quests: res.data });
+  componentDidMount() {
+    this.requested = true;
+    const questionService = new QuestionService();
+    Promise.all([this.questService.list(), questionService.list()]).then(([quests, questions]) => {
+      if (this.requested) {
+        this.setState({ quests: quests.data, questions: questions.data, loading: false });
+      }
+    }).catch(() => {
+      if (this.requested) this.setState({ error: "クエストの読み込みに失敗しました", loading: false, failed: true });
     });
+  }
+
+  componentWillUnmount() {
+    this.requested = false;
   }
 
   private add() {
@@ -34,48 +49,50 @@ export class QuestComponent extends React.Component<Props, States> {
   }
 
   private offError() {
-    this.setState({ error: false });
+    this.setState({ error: "" });
   }
 
   private save() {
     this.questService.save(this.state.quests).then(res => {
-      this.setState({ quests: res.data });
+      if (this.requested) this.setState({ quests: res.data });
     }).catch(() => {
-      this.setState({ error: true });
+      if (this.requested) this.setState({ error: "保存に失敗しました" });
     });
   }
 
   render() {
     return (
-      <>
-        <Breadcrumbs className="mb-4">
-          <Link to="/top">Top</Link>
-          <Typography color="textPrimary">ゲーム作成</Typography>
-        </Breadcrumbs>
+      <LegacyTheme>
+        <Shell>
+          <h1>クエストを編集する</h1>
+          {this.state.loading && <p role="status">クエストを読み込み中…</p>}
 
-        <Grid container direction="column" spacing={2}>
-          {this.state.quests.map((quest, i) => (
-            <QuestDetailComponent key={i} quest={quest} />
-          ))}
-        </Grid>
+          {this.state.failed && <p role="alert">クエストと問題を読み込めませんでした。ページを再読み込みしてください。</p>}
 
-        <Grid container spacing={2}>
-          <Grid item>
-            <Button variant="contained" color="primary" onClick={this.add.bind(this)}>問題を追加</Button>
+          <Grid container direction="column" spacing={2}>
+            {this.state.quests.map((quest, i) => (
+              <QuestDetailComponent key={i} quest={quest} position={i + 1} questions={this.state.questions} />
+            ))}
           </Grid>
-          <Grid item>
-            <Button variant="contained" color="primary" onClick={this.save.bind(this)}>保存</Button>
-          </Grid>
-        </Grid>
 
-        <Snackbar
-          anchorOrigin={{ vertical: "top", horizontal: "center" }}
-          open={this.state.error}
-          autoHideDuration={2000}
-          onClose={this.offError.bind(this)}
-          message="保存に失敗しました"
-        />
-      </>
+          <Grid container spacing={2} className="room-editor-actions">
+            <Grid item>
+              <Button variant="contained" color="primary" className="room-secondary" disabled={this.state.loading || this.state.failed} onClick={this.add.bind(this)}>チェックポイントを追加</Button>
+            </Grid>
+            <Grid item>
+              <Button variant="contained" color="primary" disabled={this.state.loading || this.state.failed} onClick={this.save.bind(this)}>保存</Button>
+            </Grid>
+          </Grid>
+
+          <Snackbar
+            anchorOrigin={{ vertical: "top", horizontal: "center" }}
+            open={Boolean(this.state.error)}
+            autoHideDuration={2000}
+            onClose={this.offError.bind(this)}
+            message={this.state.error}
+          />
+        </Shell>
+      </LegacyTheme>
     );
   }
 }

@@ -10,6 +10,7 @@ import { TopComponent } from "./Top";
 import { QuestionComponent } from "./Question";
 import { QuestComponent } from "./Quest";
 import { GameComponent } from "./Game";
+import { RoomHost, RoomHostEntry, RoomPlayer } from "./Room";
 
 export const AppComponent = () => (
   <Router>
@@ -26,6 +27,10 @@ export const AppComponent = () => (
       <Route path="/quest">
         <QuestComponent />
       </Route>
+
+      <Route exact path="/rooms" component={RoomHostEntry} />
+      <Route exact path="/rooms/:id/host" component={RoomHost} />
+      <Route exact path="/rooms/:id/join" component={RoomPlayer} />
 
       <Route path="/game">
         <GameComponent />

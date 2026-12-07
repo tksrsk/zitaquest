@@ -1,6 +1,6 @@
 import React from "react";
 
-import { Grid, Button, Typography } from "@material-ui/core";
+import { Grid, Button } from "@material-ui/core";
 
 import { GameService, IGame } from "../../service/Game";
 
@@ -29,7 +29,7 @@ export class GameStartComponent extends React.Component<Props, States> {
     return (
       <Grid container justify="center">
         <Button variant="contained" color="secondary" onClick={this.onStart.bind(this)}>
-          <Typography variant="h2">スタート</Typography>
+          ぼうけんを始める →
         </Button>
       </Grid>
     );

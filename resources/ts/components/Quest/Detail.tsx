@@ -12,28 +12,26 @@ import {
 
 import QRCode from "qrcode.react";
 
-import { QuestionService, IQuestion } from "../../service/Question";
+import { IQuestion } from "../../service/Question";
 import { IQuest } from "../../service/Quest";
 
 interface Props {
   quest: IQuest;
+  position: number;
+  questions: Record<string, IQuestion>;
 }
 
 interface States {
   quest: IQuest;
-  questions: { [k:string]: IQuestion };
 }
 
 export class QuestDetailComponent extends React.Component<Props, States> {
-  private questionService: QuestionService = new QuestionService;
+  state: States = { quest: this.props.quest };
 
-  constructor(props: Props) {
-    super(props);
-
-    this.state = { quest: props.quest, questions: {} };
-    this.questionService.list().then(res => {
-      this.setState({ questions: res.data });
-    });
+  componentDidUpdate(previous: Props) {
+    if (previous.quest !== this.props.quest) {
+      this.setState({ quest: this.props.quest });
+    }
   }
 
   private onChangeQuestion(event: ChangeEvent<{ value: unknown }>) {
@@ -53,31 +51,34 @@ export class QuestDetailComponent extends React.Component<Props, States> {
   render() {
     return (
       <Grid item>
-        <Paper className="p-3" elevation={3}>
-          <form noValidate>
-            <FormControl className="m-2" style={{ minWidth: 120 }}>
+        <Paper className="room-panel room-editor-card" elevation={3}>
+          <h2>チェックポイント {this.props.position}</h2>
+          <form noValidate className="room-editor-fields">
+            <FormControl>
               <InputLabel>問題</InputLabel>
-              <Select value={this.state.quest.question_id} onChange={this.onChangeQuestion.bind(this)}>
-                {Object.keys(this.state.questions).map((id, i) => (
+              <Select value={this.state.quest.question_id ?? ""} onChange={this.onChangeQuestion.bind(this)}>
+                {Object.keys(this.props.questions).map((id, i) => (
                   <MenuItem key={id} value={id}>問題 { i + 1 }</MenuItem>
                 ))}
               </Select>
             </FormControl>
-            <FormControl className="m-2" style={{ minWidth: 120 }}>
-              <TextField label="次の場所" defaultValue={this.state.quest.place} onChange={this.onChangePlace.bind(this)} />
+            <FormControl>
+              <TextField variant="outlined" label="QRを置く場所" value={this.state.quest.place ?? ""} onChange={this.onChangePlace.bind(this)} />
             </FormControl>
           </form>
-          <Grid container spacing={2}>
-          {this.state.questions[this.state.quest.question_id] && (
-            <Grid item xs>
-              問題文
-              <Paper className="bg-light">
-                <pre className="p-2">{ this.state.questions[this.state.quest.question_id].question }</pre>
-              </Paper>
-            </Grid>
-          )}
-          {this.state.quest.code && <QRCode value={this.state.quest.code} includeMargin />}
-          </Grid>
+          <div className="room-quest-preview">
+            {this.props.questions[this.state.quest.question_id] && (
+              <div className="room-rune">
+                <span>問題文</span>
+                <p>{this.props.questions[this.state.quest.question_id].question}</p>
+              </div>
+            )}
+            {this.state.quest.code && (
+              <div className="room-qr" role="img" aria-label="探索用QRコード">
+                <QRCode value={this.state.quest.code} includeMargin renderAs="svg" />
+              </div>
+            )}
+          </div>
         </Paper>
       </Grid>
     );

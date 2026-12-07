@@ -23,3 +23,13 @@ Route::resource('quest', App\Http\Controllers\QuestController::class);
 Route::resource('game', App\Http\Controllers\GameController::class);
 Route::post('game/find', [App\Http\Controllers\GameController::class, 'find']);
 Route::post('game/answer', [App\Http\Controllers\GameController::class, 'answer']);
+
+Route::prefix('rooms')->group(function () {
+    Route::post('/', [App\Http\Controllers\RoomController::class, 'store']);
+    Route::get('{room}', [App\Http\Controllers\RoomController::class, 'show'])
+        ->withoutMiddleware('throttle:api')->middleware('throttle:room-state');
+    Route::post('{room}/join', [App\Http\Controllers\RoomController::class, 'join']);
+    Route::post('{room}/start', [App\Http\Controllers\RoomController::class, 'start']);
+    Route::post('{room}/find', [App\Http\Controllers\RoomController::class, 'find']);
+    Route::post('{room}/answer', [App\Http\Controllers\RoomController::class, 'answer']);
+});

@@ -1,6 +1,6 @@
 import React, { ChangeEvent } from "react";
 
-import { Grid, Button, Typography, TextField, Snackbar } from "@material-ui/core";
+import { Grid, Button, TextField, Snackbar } from "@material-ui/core";
 
 import { GameService, IRecord, IGame } from "../../service/Game";
 
@@ -45,10 +45,10 @@ export class GameAnswerComponent extends React.Component<Props, States> {
     return (
       <Grid container direction="column" justify="center" alignItems="center" spacing={2}>
         <Grid item xs>
-          <Typography variant="h4">{ this.props.record.question.question }</Typography>
+          <div className="room-rune"><strong>{this.props.record.question.question}</strong></div>
         </Grid>
         <Grid item xs>
-          <TextField label="こたえ" helperText="ひらがなでこたえてね" defaultValue={this.state.answer} onChange={this.onChangeAnswer.bind(this)} />
+          <TextField variant="outlined" label="こたえ" helperText="ひらがなでこたえてね" defaultValue={this.state.answer} onChange={this.onChangeAnswer.bind(this)} />
         </Grid>
         <Grid item xs>
           <Button variant="contained" color="primary" onClick={this.sendAnswer.bind(this)}>回答</Button>

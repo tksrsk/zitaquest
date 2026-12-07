@@ -84,7 +84,7 @@ export class GameFindComponent extends React.Component<Props, States> {
           <Typography variant="h4">「{ this.props.record.quest.place }」にむかってね</Typography>
         </Grid>
         <Grid item xs>
-          <Paper className="p-1" elevation={3}>
+          <Paper className="room-solo-camera" elevation={0}>
             <video width="300" height="260" ref={this.video}></video>
             <canvas width="300" height="260" ref={this.canvas} style={{ width: 0, height: 0 }}></canvas>
           </Paper>

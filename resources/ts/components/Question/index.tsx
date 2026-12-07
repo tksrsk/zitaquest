@@ -1,7 +1,8 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Shell } from "../Room/Shell";
+import { LegacyTheme } from "../LegacyTheme";
 
-import { Grid, Button, Breadcrumbs, Typography } from "@material-ui/core";
+import { Grid, Button } from "@material-ui/core";
 
 import { QuestionService, IQuestion } from "../../service/Question";
 import { QuestionDetailComponent } from "./Detail";
@@ -27,7 +28,7 @@ export class QuestionComponent extends React.Component<Props, States> {
 
   private add() {
     const question: IQuestion = {} as IQuestion;
-    const index = (Math.max(...Object.keys(this.state.questions).map(k => +k)) + 1).toString();
+    const index = (Math.max(0, ...Object.keys(this.state.questions).map(k => +k)) + 1).toString();
     const { questions } = this.state;
 
     questions[index] = question;
@@ -37,24 +38,23 @@ export class QuestionComponent extends React.Component<Props, States> {
 
   render() {
     return (
-      <>
-        <Breadcrumbs className="mb-4">
-          <Link to="/top">Top</Link>
-          <Typography color="textPrimary">問題作成</Typography>
-        </Breadcrumbs>
+      <LegacyTheme>
+        <Shell>
+          <h1>問題を作る</h1>
 
-        <Grid container direction="column" spacing={2}>
-          {Object.keys(this.state.questions).map(id => (
-            <QuestionDetailComponent key={id} question={this.state.questions[id]} />
-          ))}
-        </Grid>
-
-        <Grid container spacing={2}>
-          <Grid item>
-            <Button variant="contained" color="primary" onClick={this.add.bind(this)}>問題を追加</Button>
+          <Grid container direction="column" spacing={2}>
+            {Object.keys(this.state.questions).map(id => (
+              <QuestionDetailComponent key={id} question={this.state.questions[id]} />
+            ))}
           </Grid>
-        </Grid>
-      </>
+
+          <Grid container spacing={2} className="room-editor-actions">
+            <Grid item>
+              <Button variant="contained" color="primary" onClick={this.add.bind(this)}>問題を追加</Button>
+            </Grid>
+          </Grid>
+        </Shell>
+      </LegacyTheme>
     );
   }
 }

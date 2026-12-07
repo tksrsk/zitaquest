@@ -1,6 +1,7 @@
 import React from "react";
 
-import { Grid, Typography } from "@material-ui/core";
+import { Shell } from "../Room/Shell";
+import { LegacyTheme } from "../LegacyTheme";
 
 import { GameService, IGame } from "../../service/Game";
 import { GameStartComponent } from "./Start";
@@ -41,23 +42,15 @@ export class GameComponent extends React.Component<Props, States> {
   }
 
   render() {
-    if (!this.state.game) return null;
-
     return (
-      <>
-        <Typography variant="h1" gutterBottom style={{ fontFamily: "Nico Moji" }}>
-          <Grid container justify="center" spacing={2}>
-            <Grid className="text-info" item xs>ジ</Grid>
-            <Grid className="text-info" item xs>タ</Grid>
-            <Grid className="text-info" item xs>ク</Grid>
-            <Grid className="text-secondary" item xs>エ</Grid>
-            <Grid className="text-secondary" item xs>ス</Grid>
-            <Grid className="text-secondary" item xs>ト</Grid>
-          </Grid>
-        </Typography>
-
-        { this.renderComponent(this.state.game) }
-      </>
+      <LegacyTheme>
+        <Shell player home section="ひとりで探検">
+          <h1>おうち探検</h1>
+          {this.state.game
+            ? <section className="room-panel room-solo">{this.renderComponent(this.state.game)}</section>
+            : <p role="status">ゲームを読み込み中…</p>}
+        </Shell>
+      </LegacyTheme>
     );
   }
 }

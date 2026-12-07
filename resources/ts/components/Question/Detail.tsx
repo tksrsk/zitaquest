@@ -69,24 +69,24 @@ export class QuestionDetailComponent extends React.Component<Props, States> {
   render() {
     return (
       <Grid item>
-        <Paper className="p-3" elevation={3}>
-          <form noValidate>
-            <FormControl className="m-2" style={{ minWidth: 120 }}>
+        <Paper className="room-panel room-editor-card" elevation={3}>
+          <form noValidate className="room-editor-fields">
+            <FormControl>
               <InputLabel>難易度</InputLabel>
-              <Select value={this.state.question.level} onChange={this.onChangeLevel.bind(this)}>
+              <Select value={this.state.question.level ?? ""} onChange={this.onChangeLevel.bind(this)}>
                 <MenuItem value="1">簡単</MenuItem>
                 <MenuItem value="2">普通</MenuItem>
                 <MenuItem value="3">難しい</MenuItem>
               </Select>
             </FormControl>
-            <FormControl className="m-2" style={{ minWidth: 120 }}>
-              <TextField label="問題文" multiline rows={5} defaultValue={this.state.question.question} onChange={this.onChangeQuestion.bind(this)} />
+            <FormControl>
+              <TextField variant="outlined" label="問題文" multiline rows={5} defaultValue={this.state.question.question ?? ""} onChange={this.onChangeQuestion.bind(this)} />
             </FormControl>
-            <FormControl className="m-2">
-              <TextField label="ヒント" defaultValue={this.state.question.hint} onChange={this.onChangeHint.bind(this)} />
+            <FormControl>
+              <TextField variant="outlined" label="ヒント" defaultValue={this.state.question.hint ?? ""} onChange={this.onChangeHint.bind(this)} />
             </FormControl>
-            <FormControl className="m-2" style={{ minWidth: 120 }}>
-              <TextField label="回答" defaultValue={this.state.question.answer} onChange={this.onChangeAnswer.bind(this)} />
+            <FormControl>
+              <TextField variant="outlined" label="回答" defaultValue={this.state.question.answer ?? ""} onChange={this.onChangeAnswer.bind(this)} />
             </FormControl>
           </form>
           <Button variant="contained" color="primary" onClick={this.save.bind(this)}>保存</Button>
