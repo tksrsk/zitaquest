@@ -355,6 +355,25 @@ body {
     #room-answer { margin: 0; }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .room-result-entrance { animation: room-result-entrance .23s ease-out both; }
+
+    @keyframes room-result-entrance {
+        from { opacity: 0; transform: translateY(9px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+}
+
+.room-clear-result {
+    width: 100%;
+    padding: .9rem 1rem;
+    border-color: #e8bb6b;
+    background: #211a32f5;
+
+    span { color: #ffdc86; }
+    strong { font-size: clamp(1.3rem, 6vw, 2rem); }
+}
+
 .room-scan-frame {
     position: absolute;
     top: 44%;

@@ -14,6 +14,12 @@ float glow(float distance, float width) {
     return exp(-abs(distance) / width);
 }
 
+float expandingRing(float radius, float elapsed, float delay, float duration, float spread) {
+    float progress = clamp((elapsed - delay) / duration, 0., 1.);
+    float edge = .15 + spread * (1. - pow(1. - progress, 2.));
+    return glow(radius - edge, .013) * step(delay, elapsed) * (1. - progress);
+}
+
 void main() {
     vec2 p = (2. * gl_FragCoord.xy - resolution) / resolution.y;
     vec2 q = p - vec2(0., .11);
@@ -56,6 +62,54 @@ void main() {
                       * glow(length(q - spot), .009) * .8
                       * (1. - smoothstep(.65, 1.5, elapsed));
         }
+    } else if (mode > 2.5 && mode < 3.5) {
+        float elapsed = reveal;
+        float radius = length(q);
+        float angle = atan(q.y, q.x);
+        float corners = smoothstep(.16, .48, abs(sin(angle * 2.)));
+        float lock = glow(radius - (.23 + elapsed * .12), .012) * corners;
+        lights += cyan * (lock * (1. - smoothstep(.18, .62, elapsed))
+                        + expandingRing(radius, elapsed, 0., .62, .46));
+        lights += gold * .55 * expandingRing(radius, elapsed, .07, .52, .29);
+        lights += cyan * .15 * exp(-elapsed * 14.) * exp(-radius * 3.);
+        for (int i = 0; i < 16; i++) {
+            float j = float(i);
+            float direction = j * 2.39996;
+            float travel = .14 + elapsed * (.34 + fract(j * .618) * .65);
+            vec2 point = vec2(cos(direction), sin(direction)) * travel;
+            lights += mix(cyan, gold, step(.74, fract(j * .61))) * glow(length(q - point), .007)
+                    * (1. - smoothstep(.19, .62, elapsed));
+        }
+    } else if (mode > 3.5) {
+        vec2 center = (p - vec2(0., .12)) / min(1., resolution.x / resolution.y);
+        float radius = length(center);
+        float angle = atan(center.y, center.x);
+        float elapsed = reveal;
+        float burst = smoothstep(0., .13, elapsed) * (1. - smoothstep(.22, 1.7, elapsed));
+        float rays = pow(max(0., cos((angle - elapsed * .18) * 12.)), 10.);
+        float column = exp(-abs(center.x) * (18. - min(1., abs(center.y)) * 7.));
+        vec3 warm = vec3(1., .91, .65);
+        lights += burst * (gold * rays * .62 * exp(-radius * 1.5) + warm * column * .76);
+        lights += warm * .93 * expandingRing(radius, elapsed, 0., 1.48, 1.37);
+        lights += gold * .81 * expandingRing(radius, elapsed, .23, 1.32, 1.57);
+
+        for (int i = 0; i < 48; i++) {
+            float j = float(i);
+            float progress = clamp((elapsed - fract(j * .37) * .32) / 3., 0., 1.);
+            float direction = j * 2.39996;
+            float distance = (.28 + fract(j * .618) * 1.29) * (1. - pow(1. - progress, 3.));
+            vec2 position = vec2(cos(direction), sin(direction)) * distance;
+            position.y -= progress * progress * 1.45;
+            float rotation = direction + progress * 9.;
+            vec2 offset = center - position;
+            vec2 spin = vec2(cos(rotation), sin(rotation));
+            vec2 piece = abs(vec2(dot(offset, spin), dot(offset, vec2(-spin.y, spin.x))));
+            float edge = max(piece.x - (.008 + fract(j * .23) * .007), piece.y - .021);
+            float alpha = (1. - smoothstep(-.002, .004, edge)) * smoothstep(0., .055, progress)
+                        * (1. - smoothstep(.65, 1., progress));
+            vec3 paper = mix(gold, warm, step(.47, fract(j * .81)));
+            lights += mix(paper, cyan, step(.79, fract(j * .81))) * alpha;
+        }
     }
 
     float opacity = mix(1., clamp(.10 + max(lights.r, max(lights.g, lights.b)), .10, .94), camera);
@@ -63,8 +117,12 @@ void main() {
 }
 `;
 
-type Mode = "search" | "gate" | "idle";
-const modes: Record<Mode, number> = { search: 0, gate: 1, idle: 2 };
+export const FOUND_DURATION = 620;
+export const CLEAR_DURATION = 3600;
+export const CLEAR_RESULT_DELAY = 1030;
+
+type Mode = "search" | "gate" | "idle" | "found" | "clear";
+const modes: Record<Mode, number> = { search: 0, gate: 1, idle: 2, found: 3, clear: 4 };
 
 function initScene(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false });
@@ -117,7 +175,10 @@ function initScene(canvas: HTMLCanvasElement) {
 
   return {
     draw(elapsed: number, view: Mode, showCamera: boolean, reduced: boolean) {
-      const scale = Math.min(window.devicePixelRatio || 1, 1.5);
+      const pixels = canvas.clientWidth * canvas.clientHeight;
+      const scale = view === "clear"
+        ? Math.min(window.devicePixelRatio || 1, Math.sqrt(450000 / Math.max(1, pixels)))
+        : Math.min(window.devicePixelRatio || 1, 1.5);
       const width = Math.max(1, Math.round(canvas.clientWidth * scale));
       const height = Math.max(1, Math.round(canvas.clientHeight * scale));
       if (canvas.width !== width || canvas.height !== height) {
@@ -127,7 +188,7 @@ function initScene(canvas: HTMLCanvasElement) {
       gl.viewport(0, 0, width, height);
       gl.uniform2f(resolution, width, height);
       gl.uniform1f(time, reduced ? 0 : elapsed);
-      gl.uniform1f(reveal, reduced ? 1.5 : elapsed);
+      gl.uniform1f(reveal, elapsed);
       gl.uniform1f(camera, showCamera ? 1 : 0);
       gl.uniform1f(mode, modes[view]);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -175,17 +236,21 @@ export function ExplorationStage({ mode, camera = false, animate = false, video,
     if (!available) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const start = performance.now();
+    const duration = (mode === "found" ? FOUND_DURATION : mode === "clear" ? CLEAR_DURATION : 1500) / 1000;
+    const moving = !reduced && (animate || (mode === "search" && camera));
     let frame: number;
+    const render = (now: number) => {
+      const elapsed = moving ? (now - start) / 1000 : duration;
+      sceneRef.current?.draw(elapsed, mode, camera, reduced);
+      return elapsed;
+    };
     const draw = (now: number) => {
-      const elapsed = (now - start) / 1000;
-      sceneRef.current?.draw(animate || (mode === "search" && camera) ? elapsed : 1.5, mode, camera, reduced);
-      if (!reduced && ((mode === "search" && camera) || (animate && elapsed < 1.5))) {
+      const elapsed = render(now);
+      if (moving && (mode === "search" || elapsed < duration)) {
         frame = requestAnimationFrame(draw);
       }
     };
-    const resize = () => {
-      sceneRef.current?.draw(1.5, mode, camera, reduced);
-    };
+    const resize = () => render(performance.now());
     frame = requestAnimationFrame(draw);
     window.addEventListener("resize", resize);
     return () => {

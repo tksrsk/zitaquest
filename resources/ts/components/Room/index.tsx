@@ -3,7 +3,7 @@ import { Link, useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
 import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Room";
 import { Shell } from "./Shell";
-import { ExplorationStage } from "./ExplorationStage";
+import { CLEAR_DURATION, CLEAR_RESULT_DELAY, ExplorationStage, FOUND_DURATION } from "./ExplorationStage";
 import { loadPatternImage } from "./imagePattern";
 import { usePattern } from "./usePattern";
 import { readQrPhoto } from "./readQr";
@@ -18,7 +18,7 @@ function Progress({ room }: { room: RoomState }) {
   return <p className="room-tag">見つけた目印 {room.completed + Number(room.phase === "answering")} / {room.total}</p>;
 }
 
-function useReveal(active: boolean) {
+function useReveal(active: boolean, duration = 780) {
   const [finished, setFinished] = useState(false);
   useEffect(() => {
     if (!active) {
@@ -29,11 +29,11 @@ function useReveal(active: boolean) {
       setFinished(true);
       return;
     }
-    const timer = window.setTimeout(() => setFinished(true), 780);
+    const timer = window.setTimeout(() => setFinished(true), duration);
     return () => window.clearTimeout(timer);
-  }, [active]);
+  }, [active, duration]);
 
-  return active && !finished;
+  return active && !finished && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function Projection({ room, opening }: { room: RoomState; opening: boolean }) {
@@ -235,7 +235,7 @@ export function RoomHost() {
 function PlayerRoom({ id }: { id: string }) {
   const key = sessionKey(id, "player");
   const [session, setSession] = useState<RoomSession | null>(() => readSession(key));
-  const { room, action, connection, reveal } = useRoom(id, session);
+  const { room, action, connection, reveal, cleared } = useRoom(id, session);
   const [name, setName] = useState("");
   const [answer, setAnswer] = useState("");
   const [hint, setHint] = useState(false);
@@ -246,7 +246,11 @@ function PlayerRoom({ id }: { id: string }) {
   const gallery = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const sending = useRef(false);
-  const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
+  const imageCheckpoint = room?.mode === "image";
+  const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed), imageCheckpoint ? FOUND_DURATION : undefined);
+  const finished = room?.phase === "finished";
+  const celebrating = useReveal(finished && cleared, CLEAR_DURATION);
+  const showingClearIntro = useReveal(finished && cleared, CLEAR_RESULT_DELAY);
 
   const send = async (kind: RoomAction, payload: object) => {
     if (sending.current) return;
@@ -269,7 +273,7 @@ function PlayerRoom({ id }: { id: string }) {
   const target = pattern.current;
   const targetReady = !isImage || Boolean(target?.match);
   const camera = useCamera(
-    searching || room?.phase === "answering",
+    searching || room?.phase === "answering" || celebrating,
     searching && targetReady,
     async code => {
       if (room?.phase !== "searching") return;
@@ -338,6 +342,8 @@ function PlayerRoom({ id }: { id: string }) {
   const showCamera = camera.live || camera.opening || camera.needsPlayback;
   const message = error?.version === room?.version ? error?.message : undefined;
   const answering = room?.phase === "answering";
+  const stage = celebrating ? "clear" : opening && imageCheckpoint ? "found"
+    : answering && imageCheckpoint ? "idle" : room ? stageMode(room.phase) : "idle";
 
   if (!session) return (
     <Shell player section="プレイヤー">
@@ -356,7 +362,7 @@ function PlayerRoom({ id }: { id: string }) {
 
   return (
     <main className="room-shell room-player-view" aria-label="プレイヤーの探索画面">
-      <ExplorationStage mode={room ? stageMode(room.phase) : "idle"} animate={opening} camera={showCamera} video={camera.video}>
+      <ExplorationStage mode={stage} animate={opening || celebrating} camera={showCamera} video={camera.video}>
         {null}
       </ExplorationStage>
       <div className="room-player-toolbar">
@@ -405,7 +411,18 @@ function PlayerRoom({ id }: { id: string }) {
       <div className="room-player-overlay">
         <Status connection={connection} />
         {!room && !connection && <p role="status">ルームに接続中…</p>}
-        {room && <Projection room={room} opening={opening} />}
+        {room && !finished && (
+          <div className={answering && !opening && imageCheckpoint && reveal === room.completed ? "room-result-entrance" : undefined}>
+            <Projection room={room} opening={opening} />
+          </div>
+        )}
+        {finished && room && (
+          <div key={showingClearIntro ? "clear-intro" : "clear-result"}
+            className={"room-rune room-clear-result" + (cleared && !showingClearIntro ? " room-result-entrance" : "")} role="status">
+            <span>{showingClearIntro ? "最後のこたえ" : room.total + " / " + room.total + " の謎を解いた"}</span>
+            <strong>{showingClearIntro ? "正解！" : "ミッションクリア！"}</strong>
+          </div>
+        )}
         {room?.phase === "waiting" && <p>参加者 {room.players.length}人。管理者の開始を待ってね。</p>}
         {searching && room && (
           <>
@@ -437,7 +454,6 @@ function PlayerRoom({ id }: { id: string }) {
             {hint && room.hint && <p>{room.hint}</p>}
           </form>
         )}
-        {room?.phase === "finished" && <p>ぜんぶの謎をといたね！</p>}
         {message && <p className="room-error" role="alert">{message}</p>}
       </div>
       <input ref={capture} type="file" accept="image/*" capture="environment" onChange={scanPhoto} hidden />

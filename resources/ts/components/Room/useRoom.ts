@@ -93,6 +93,7 @@ export function savedHostRooms() {
 export function useRoom(roomId: string, session: RoomSession | null) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [connection, setConnection] = useState("");
+  const [cleared, setCleared] = useState(false);
   const [reveal, setReveal] = useState<number | null>(null);
   const previous = useRef<RoomState | null>(null);
   const connected = useRef(false);
@@ -104,6 +105,10 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     if (connected.current && current?.phase === "searching" && next.phase === "answering"
       && current.completed === next.completed) {
       setReveal(next.completed);
+    }
+
+    if (current && current.phase !== "finished" && next.phase === "finished") {
+      setCleared(true);
     }
 
     previous.current = next;
@@ -162,5 +167,5 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     }
   };
 
-  return { room, connection, reveal, action };
+  return { room, connection, reveal, cleared, action };
 }
