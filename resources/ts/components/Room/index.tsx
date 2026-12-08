@@ -146,7 +146,7 @@ function Host({ id }: { id: string }) {
   const [session] = useState(() => readHostSession(id));
   const { room, action, connection, reveal, cleared } = useRoom(id, session);
   const finished = room?.phase === "finished";
-  const { celebrating, showingIntro } = useClearPresentation(finished, cleared);
+  const { showingIntro } = useClearPresentation(finished, cleared);
   const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -229,7 +229,7 @@ function Host({ id }: { id: string }) {
                   return (
                     <article className="room-preview" key={player.id}>
                       <h3>{player.name}</h3>
-                      <ExplorationStage mode={celebrating ? "clear" : finished ? "clear-result" : stageMode(perspective.phase)} animate={opening || celebrating}>
+                      <ExplorationStage mode={finished ? "clear" : stageMode(perspective.phase)} animate={finished ? cleared : opening}>
                         {finished
                           ? <ClearResult total={room.total} intro={showingIntro} animate={cleared} />
                           : <Projection room={perspective} opening={opening} />}
@@ -361,7 +361,7 @@ function PlayerRoom({ id }: { id: string }) {
   const showCamera = camera.live || camera.opening || camera.needsPlayback;
   const message = error?.version === room?.version ? error?.message : undefined;
   const answering = room?.phase === "answering";
-  const stage = celebrating ? "clear" : finished ? "clear-result"
+  const stage = finished ? "clear"
     : opening && imageCheckpoint ? "found"
     : answering && imageCheckpoint ? "idle" : room ? stageMode(room.phase) : "idle";
 
@@ -382,7 +382,7 @@ function PlayerRoom({ id }: { id: string }) {
 
   return (
     <main className="room-shell room-player-view" aria-label="プレイヤーの探索画面">
-      <ExplorationStage mode={stage} animate={opening || celebrating} camera={showCamera} video={camera.video}>
+      <ExplorationStage mode={stage} animate={finished ? cleared : opening} camera={showCamera} video={camera.video}>
         {null}
       </ExplorationStage>
       <div className="room-player-toolbar">
