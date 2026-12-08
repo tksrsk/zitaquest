@@ -28,6 +28,7 @@ Route::prefix('rooms')->group(function () {
     Route::post('/', [App\Http\Controllers\RoomController::class, 'store']);
     Route::get('{room}', [App\Http\Controllers\RoomController::class, 'show'])
         ->withoutMiddleware('throttle:api')->middleware('throttle:room-state');
+    Route::delete('{room}', [App\Http\Controllers\RoomController::class, 'destroy']);
     Route::post('{room}/join', [App\Http\Controllers\RoomController::class, 'join']);
     Route::post('{room}/start', [App\Http\Controllers\RoomController::class, 'start']);
     Route::get('{room}/image-target/{checkpoint}', [App\Http\Controllers\RoomController::class, 'imageTarget'])

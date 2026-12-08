@@ -32,6 +32,10 @@ export class RoomService extends HttpService {
     return data;
   }
 
+  async remove(id: string, token: string) {
+    await this.axios.delete("/rooms/" + id, this.auth(token));
+  }
+
   async join(id: string, name: string) {
     const { data } = await this.axios.post<RoomResponse & RoomSession>("/rooms/" + id + "/join", { name });
     return data;

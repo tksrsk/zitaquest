@@ -15,6 +15,81 @@ export function readSession(key: string): RoomSession | null {
   }
 }
 
+const hostKeyPrefix = sessionKey("", "host");
+
+type SavedHost = RoomSession & { createdAt?: number };
+
+function readSavedHost(storage: Storage, key: string): SavedHost | null {
+  try {
+    const saved = JSON.parse(storage.getItem(key) || "null");
+    if (typeof saved?.token === "string" && saved.token) return saved;
+  } catch {
+    // Ignore an unreadable saved session.
+  }
+  return null;
+}
+
+export function saveHostSession(id: string, session: SavedHost) {
+  const key = sessionKey(id, "host");
+  const value = JSON.stringify(session);
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    sessionStorage.setItem(key, value);
+  }
+}
+
+export function removeHostSession(id: string) {
+  const key = sessionKey(id, "host");
+  for (const name of ["localStorage", "sessionStorage"] as const) {
+    try {
+      window[name].removeItem(key);
+    } catch {
+      // A disabled storage must not prevent removing the other copy.
+    }
+  }
+}
+
+export function readHostSession(id: string): SavedHost | null {
+  const key = sessionKey(id, "host");
+  try {
+    const saved = readSavedHost(localStorage, key);
+    if (saved) return saved;
+  } catch {
+    // The current tab may still have its session when local storage is disabled.
+  }
+  const session = readSession(key) as SavedHost | null;
+  if (session?.token) {
+    try {
+      saveHostSession(id, session);
+    } catch {
+      // Keep using the existing tab session if it cannot be copied.
+    }
+  }
+  return session;
+}
+
+export function savedHostRooms() {
+  const ids = new Set<string>();
+  for (const name of ["localStorage", "sessionStorage"] as const) {
+    try {
+      const storage = window[name];
+      for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+        if (key?.startsWith(hostKeyPrefix)) ids.add(key.slice(hostKeyPrefix.length));
+      }
+    } catch {
+      // Storage may be unavailable in this browser.
+    }
+  }
+  const rooms: { id: string; createdAt?: number }[] = [];
+  ids.forEach(id => {
+    const session = readHostSession(id);
+    if (session) rooms.push({ id, createdAt: session.createdAt });
+  });
+  return rooms.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+}
+
 export function useRoom(roomId: string, session: RoomSession | null) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [connection, setConnection] = useState("");
@@ -50,7 +125,12 @@ export function useRoom(roomId: string, session: RoomSession | null) {
       } catch (error) {
         if (stopped) return;
         connected.current = false;
-        if ([403, 404].includes(error.response?.status)) {
+        if (error.response?.status === 404) {
+          setRoom(null);
+          setConnection("このルームは削除されたか、存在しません。");
+          return;
+        }
+        if (error.response?.status === 403) {
           setConnection("ルームに接続できません。参加リンクを確認してください。");
           return;
         }

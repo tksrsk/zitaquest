@@ -82,6 +82,23 @@ class CooperativeRoomTest extends TestCase
         $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.phase', 'finished');
     }
 
+    public function test_only_the_host_can_delete_a_room_and_its_participants()
+    {
+        $this->checkpoint(1, '玄関', 'first', '問題', 'かさ');
+        $host = $this->postJson('/api/rooms')->assertCreated()->json();
+        $id = $host['room']['id'];
+        $base = '/api/rooms/' . $id;
+        $player = $this->postJson($base . '/join', ['name' => 'ハル'])->assertCreated()->json('token');
+        $this->callRoom('POST', $base . '/start', $host['token'])->assertOk();
+
+        $this->callRoom('DELETE', $base, $player)->assertForbidden();
+        $this->callRoom('DELETE', $base, $host['token'])->assertNoContent();
+        $this->assertDatabaseMissing('rooms', ['id' => $id]);
+        $this->assertDatabaseMissing('room_players', ['room_id' => $id]);
+        $this->callRoom('GET', $base, $player)->assertNotFound();
+        $this->postJson($base . '/join', ['name' => 'ミオ'])->assertNotFound();
+    }
+
     public function test_image_checkpoint_requires_each_player_to_find_the_pattern()
     {
         $checkpoint = $this->checkpoint(1, '玄関', 'existing-qr', '隠された問題', 'かさ');

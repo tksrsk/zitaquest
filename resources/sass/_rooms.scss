@@ -97,6 +97,12 @@ body {
     background: #1c1b38;
 }
 
+.room-history {
+    margin-top: 1rem;
+
+    li + li { margin-top: .5rem; }
+}
+
 .room-players {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));

@@ -92,6 +92,17 @@ class RoomController extends Controller
         });
     }
 
+    public function destroy(Request $request, Room $room)
+    {
+        abort_unless($this->isHost($request, $room), 403);
+
+        DB::transaction(function () use ($room) {
+            $this->lock($room)->delete();
+        });
+
+        return response()->noContent();
+    }
+
     public function find(Request $request, Room $room)
     {
         return $this->advance($request, $room, 'searching', 'code');

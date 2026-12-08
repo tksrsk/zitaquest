@@ -1,5 +1,5 @@
 import React, { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
-import { useHistory, useParams } from "react-router-dom";
+import { Link, useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
 import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Room";
 import { Shell } from "./Shell";
@@ -8,7 +8,7 @@ import { loadPatternImage } from "./imagePattern";
 import { usePattern } from "./usePattern";
 import { readQrPhoto } from "./readQr";
 import { useCamera } from "./useCamera";
-import { readSession, roomService, sessionKey, useRoom } from "./useRoom";
+import { readHostSession, readSession, removeHostSession, roomService, saveHostSession, savedHostRooms, sessionKey, useRoom } from "./useRoom";
 
 function Status({ connection }: { connection: string }) {
   return connection ? <p className="room-status" role="status">{connection}</p> : null;
@@ -61,13 +61,14 @@ export function RoomHostEntry() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const history = useHistory();
+  const [rooms] = useState(savedHostRooms);
 
   const create = async () => {
     setBusy(true);
     setError("");
     try {
       const { room, token } = await roomService.create();
-      sessionStorage.setItem(sessionKey(room.id, "host"), JSON.stringify({ token }));
+      saveHostSession(room.id, { token, createdAt: Date.now() });
       history.push("/rooms/" + room.id + "/host");
     } catch (failure) {
       setError(roomError(failure, "ルームを作成できませんでした。"));
@@ -82,6 +83,20 @@ export function RoomHostEntry() {
       <p>参加用QRを共有して、みんなでおうちを探検しよう。</p>
       <button type="button" disabled={busy} onClick={create}>{busy ? "作成中…" : "ルームを作る"}</button>
       {error && <p role="alert" className="room-error">{error}</p>}
+      {rooms.length > 0 && (
+        <section className="room-panel room-history">
+          <h2>作成したルーム</h2>
+          <ul>
+            {rooms.map(({ id, createdAt }) => (
+              <li key={id}>
+                <Link to={"/rooms/" + id + "/host"}>
+                  ルーム {id.slice(0, 8)}{createdAt ? " ・ " + new Date(createdAt).toLocaleString("ja-JP") : ""}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </Shell>
   );
 }
@@ -104,13 +119,16 @@ function invitationUrl(path: string) {
 }
 
 function Host({ id }: { id: string }) {
-  const [session] = useState(() => readSession(sessionKey(id, "host")));
+  const [session] = useState(() => readHostSession(id));
   const { room, action, connection, reveal } = useRoom(id, session);
   const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const joinPath = "/rooms/" + id + "/join";
   const url = invitationUrl(joinPath);
+
+  const [deleting, setDeleting] = useState(false);
+  const history = useHistory();
 
   const start = async () => {
     setError("");
@@ -124,26 +142,50 @@ function Host({ id }: { id: string }) {
     }
   };
 
+  const remove = async () => {
+    if (!session || !window.confirm("ルームを削除しますか？ 参加者の記録も消え、元には戻せません。")) return;
+    setError("");
+    setDeleting(true);
+    try {
+      await roomService.remove(id, session.token);
+    } catch (failure) {
+      if (failure.response?.status !== 404) {
+        setError(roomError(failure, "ルームを削除できませんでした。"));
+        setDeleting(false);
+        return;
+      }
+    }
+    removeHostSession(id);
+    history.replace("/rooms");
+  };
+
   return (
     <Shell section="ルーム管理">
       <h1>探検ルーム</h1>
+      <Link to="/rooms">ルーム一覧へ戻る</Link>
       <Status connection={connection} />
       {!session && <p role="alert">このブラウザには管理用の情報がありません。</p>}
       {session && !room && !connection && <p role="status">ルームに接続中…</p>}
       {room && (
         <div className="room-dashboard">
           <section className="room-panel">
-            <h2>プレイヤーを招待</h2>
-            <div className="room-qr" role="img" aria-label="ルーム参加用QRコード">
-              <QRCode value={url} size={168} includeMargin renderAs="svg" />
-            </div>
-            <a href={url} target="_blank" rel="noopener noreferrer">プレイヤー画面を開く ↗</a>
-            <p className="room-help">スマホでQRを読み、名前を入力して参加します。</p>
             {room.phase === "waiting" && (
-              <button type="button" onClick={start} disabled={busy || !room.players.length || Boolean(connection)}>
-                {busy ? "開始中…" : "ぼうけんを始める"}
-              </button>
+              <>
+                <h2>プレイヤーを招待</h2>
+                <div className="room-qr" role="img" aria-label="ルーム参加用QRコード">
+                  <QRCode value={url} size={168} includeMargin renderAs="svg" />
+                </div>
+                <a href={url} target="_blank" rel="noopener noreferrer">プレイヤー画面を開く ↗</a>
+                <p className="room-help">スマホでQRを読み、名前を入力して参加します。</p>
+                <button type="button" onClick={start} disabled={busy || deleting || !room.players.length || Boolean(connection)}>
+                  {busy ? "開始中…" : "ぼうけんを始める"}
+                </button>
+              </>
             )}
+            {room.phase === "finished" && <p>ぼうけんクリア！</p>}
+            <button type="button" onClick={remove} disabled={busy || deleting || Boolean(connection)}>
+              {deleting ? "削除中…" : "ルームを削除"}
+            </button>
             {error && <p role="alert" className="room-error">{error}</p>}
           </section>
           <section className="room-panel">
@@ -271,7 +313,9 @@ function PlayerRoom({ id }: { id: string }) {
       sessionStorage.setItem(key, JSON.stringify(joined));
       setSession(joined);
     } catch (failure) {
-      setError({ message: roomError(failure, "ルームに参加できませんでした。") });
+      setError({ message: failure.response?.status === 404
+        ? "このルームは削除されたか、存在しません。"
+        : roomError(failure, "ルームに参加できませんでした。") });
     } finally {
       setBusy(false);
     }
