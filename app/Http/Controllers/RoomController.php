@@ -17,7 +17,7 @@ class RoomController extends Controller
             ->join('questions', 'questions.id', '=', 'quests.question_id')
             ->orderBy('quests.no')
             ->orderBy('quests.id')
-            ->get(['quests.place', 'quests.code', 'questions.question', 'questions.hint', 'questions.answer']);
+            ->get(['quests.place', 'quests.code', 'quests.image_target', 'questions.question', 'questions.hint', 'questions.answer']);
 
         if ($checkpoints->isEmpty()) {
             throw ValidationException::withMessages(['room' => ['先にゲームのクエストを登録してください。']]);
@@ -62,9 +62,11 @@ class RoomController extends Controller
 
     public function show(Request $request, Room $room)
     {
-        $this->authorizeMember($request, $room);
+        $host = $this->isHost($request, $room);
+        $player = $host ? null : $this->player($request, $room);
+        abort_unless($host || $player, 403);
 
-        return response()->json(['room' => $this->snapshot($room)])
+        return response()->json(['room' => $this->snapshot($room, $player->id ?? null)])
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -95,6 +97,49 @@ class RoomController extends Controller
         return $this->advance($request, $room, 'searching', 'code');
     }
 
+    public function imageTarget(Request $request, Room $room, int $checkpoint)
+    {
+        abort_unless($this->player($request, $room), 403);
+        abort_unless($room->checkpoint_index === $checkpoint && $room->phase === 'searching', 404);
+
+        $target = $room->checkpoints[$checkpoint]['image_target'] ?? null;
+        abort_unless($target, 404);
+
+        return response()->json(['image' => $target])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function imageFound(Request $request, Room $room)
+    {
+        $player = $this->player($request, $room);
+        abort_unless($player, 403);
+        $input = $request->validate(['checkpoint' => 'required|integer|min:0']);
+
+        return DB::transaction(function () use ($room, $player, $input) {
+            $room = $this->lock($room);
+            $index = $room->checkpoint_index;
+            if ((int) $input['checkpoint'] !== $index || ! $this->isImageRound($room)) {
+                return $this->conflict($room, $player->id);
+            }
+
+            $members = $this->players($room);
+            if ((clone $members)->where('id', $player->id)->where('found_checkpoint', $index)->exists()) {
+                return ['room' => $this->snapshot($room, $player->id)];
+            }
+
+            (clone $members)->where('id', $player->id)->update(['found_checkpoint' => $index]);
+            $room->finder = $player->name;
+            if (! $members->where(function ($query) use ($index) {
+                $query->whereNull('found_checkpoint')->orWhere('found_checkpoint', '!=', $index);
+            })->exists()) {
+                $room->phase = 'answering';
+            }
+            $room->version++;
+            $room->save();
+
+            return ['room' => $this->snapshot($room, $player->id)];
+        });
+    }
+
     public function answer(Request $request, Room $room)
     {
         return $this->advance($request, $room, 'answering', 'answer');
@@ -113,7 +158,11 @@ class RoomController extends Controller
         return DB::transaction(function () use ($room, $player, $input, $phase, $field) {
             $room = $this->lock($room);
             if ($room->phase !== $phase || $room->version !== (int) $input['version']) {
-                return $this->conflict($room);
+                return $this->conflict($room, $player->id);
+            }
+
+            if ($field === 'code' && $this->isImageRound($room)) {
+                return $this->conflict($room, $player->id);
             }
 
             $expected = $room->checkpoints[$room->checkpoint_index][$field];
@@ -136,7 +185,7 @@ class RoomController extends Controller
             $room->version++;
             $room->save();
 
-            return ['room' => $this->snapshot($room)];
+            return ['room' => $this->snapshot($room, $player->id)];
         });
     }
 
@@ -170,34 +219,52 @@ class RoomController extends Controller
         return $this->players($room)->where('token_hash', $this->tokenHash($request))->first();
     }
 
-    private function authorizeMember(Request $request, Room $room): void
+    private function isImageRound(Room $room): bool
     {
-        abort_unless($this->isHost($request, $room) || $this->player($request, $room), 403);
+        return in_array($room->phase, ['searching', 'answering'], true)
+            && !empty($room->checkpoints[$room->checkpoint_index]['image_target']);
     }
 
-    private function conflict(Room $room)
+    private function conflict(Room $room, ?int $playerId = null)
     {
         return response()->json([
             'message' => 'ルームの状態が更新されました。',
-            'room' => $this->snapshot($room),
+            'room' => $this->snapshot($room, $playerId),
         ], 409);
     }
 
-    private function snapshot(Room $room): array
+    private function snapshot(Room $room, ?int $playerId = null): array
     {
         $checkpoint = $room->checkpoints[$room->checkpoint_index] ?? null;
+        $image = $this->isImageRound($room);
+        $players = $this->players($room)->orderBy('id')->get(['id', 'name', 'found_checkpoint'])
+            ->map(function ($player) use ($room, $image) {
+                return [
+                    'id' => (int) $player->id,
+                    'name' => $player->name,
+                    'found' => $image && $player->found_checkpoint !== null
+                        && (int) $player->found_checkpoint === $room->checkpoint_index,
+                ];
+            });
+        $found = $image && ($playerId === null
+            ? $players->contains('found', true)
+            : $players->contains(fn ($player) => $player['id'] === $playerId && $player['found']));
+        $phase = $found && $playerId !== null ? 'answering' : $room->phase;
+        $showQuestion = $room->phase === 'answering' || $found;
 
         return [
             'id' => $room->id,
-            'phase' => $room->phase,
+            'phase' => $phase,
             'version' => $room->version,
             'completed' => $room->checkpoint_index,
             'total' => count($room->checkpoints),
-            'place' => $room->phase === 'searching' ? $checkpoint['place'] : null,
-            'question' => $room->phase === 'answering' ? $checkpoint['question'] : null,
-            'hint' => $room->phase === 'answering' ? $checkpoint['hint'] : null,
+            'mode' => $image ? 'image' : 'qr',
+            'canAnswer' => $room->phase === 'answering',
+            'place' => $room->phase === 'searching' || $image ? $checkpoint['place'] : null,
+            'question' => $showQuestion ? $checkpoint['question'] : null,
+            'hint' => $showQuestion ? $checkpoint['hint'] : null,
             'finder' => $room->finder,
-            'players' => $this->players($room)->orderBy('id')->get(['id', 'name']),
+            'players' => $players,
         ];
     }
 }

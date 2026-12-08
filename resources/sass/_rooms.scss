@@ -283,3 +283,31 @@ body {
     flex-wrap: wrap;
     gap: .5rem;
 }
+
+.room-target-fields {
+    margin-bottom: .9rem;
+
+    legend { font-size: 1rem; font-weight: 800; }
+    label, button { margin: 0 .45rem .4rem 0; }
+    label { cursor: pointer; }
+    label:focus-within { outline: 3px solid #9df6f6; outline-offset: 3px; }
+    label.room-secondary { background: #383259; color: #fff5df; }
+
+    .room-file-input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        min-height: 0;
+        opacity: 0;
+        margin: 0;
+        padding: 0;
+    }
+}
+
+.room-registered-target {
+    display: block;
+    width: min(100%, 210px);
+    max-height: 180px;
+    object-fit: contain;
+    border-radius: .7rem;
+}

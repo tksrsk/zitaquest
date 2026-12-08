@@ -6,11 +6,13 @@ export interface RoomState {
   version: number;
   completed: number;
   total: number;
+  mode: "qr" | "image";
+  canAnswer: boolean;
   place: string | null;
   question: string | null;
   hint: string | null;
   finder: string | null;
-  players: Array<{ id: number; name: string }>;
+  players: Array<{ id: number; name: string; found: boolean }>;
 }
 
 export interface RoomSession {
@@ -22,7 +24,7 @@ interface RoomResponse {
   room: RoomState;
 }
 
-type Action = "start" | "find" | "answer";
+export type RoomAction = "start" | "find" | "image-found" | "answer";
 
 export class RoomService extends HttpService {
   async create() {
@@ -40,9 +42,16 @@ export class RoomService extends HttpService {
     return data.room;
   }
 
-  async action(id: string, token: string, action: Action, body: object = {}) {
+  async action(id: string, token: string, action: RoomAction, body: object = {}) {
     const { data } = await this.axios.post<RoomResponse>("/rooms/" + id + "/" + action, body, this.auth(token));
     return data.room;
+  }
+
+  async imageTarget(id: string, token: string, checkpoint: number) {
+    const { data } = await this.axios.get<{ image: string }>(
+      "/rooms/" + id + "/image-target/" + checkpoint, this.auth(token),
+    );
+    return data.image;
   }
 
   private auth(token: string) {

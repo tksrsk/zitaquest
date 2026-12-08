@@ -30,6 +30,9 @@ Route::prefix('rooms')->group(function () {
         ->withoutMiddleware('throttle:api')->middleware('throttle:room-state');
     Route::post('{room}/join', [App\Http\Controllers\RoomController::class, 'join']);
     Route::post('{room}/start', [App\Http\Controllers\RoomController::class, 'start']);
+    Route::get('{room}/image-target/{checkpoint}', [App\Http\Controllers\RoomController::class, 'imageTarget'])
+        ->whereNumber('checkpoint');
+    Route::post('{room}/image-found', [App\Http\Controllers\RoomController::class, 'imageFound']);
     Route::post('{room}/find', [App\Http\Controllers\RoomController::class, 'find']);
     Route::post('{room}/answer', [App\Http\Controllers\RoomController::class, 'answer']);
 });

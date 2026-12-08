@@ -6,6 +6,7 @@ export interface IQuest {
   no: number;
   place: string;
   code: string;
+  image_target?: string | null;
 }
 
 export class QuestService extends HttpService {

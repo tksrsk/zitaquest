@@ -14,6 +14,7 @@ import QRCode from "qrcode.react";
 
 import { IQuestion } from "../../service/Question";
 import { IQuest } from "../../service/Quest";
+import { preparePattern } from "../Room/imagePattern";
 
 interface Props {
   quest: IQuest;
@@ -23,10 +24,12 @@ interface Props {
 
 interface States {
   quest: IQuest;
+  preparing: boolean;
+  imageError: string;
 }
 
 export class QuestDetailComponent extends React.Component<Props, States> {
-  state: States = { quest: this.props.quest };
+  state: States = { quest: this.props.quest, preparing: false, imageError: "" };
 
   componentDidUpdate(previous: Props) {
     if (previous.quest !== this.props.quest) {
@@ -48,6 +51,26 @@ export class QuestDetailComponent extends React.Component<Props, States> {
     this.setState({ quest });
   }
 
+  private setImage = (image: string | null) => {
+    const { quest } = this.state;
+    quest.image_target = image;
+    this.setState({ quest, imageError: "" });
+  };
+
+  private registerImage = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    this.setState({ preparing: true, imageError: "" });
+    try {
+      this.setImage(await preparePattern(file));
+    } catch (error) {
+      this.setState({ imageError: error.message || "図柄の写真を読み込めませんでした。" });
+    } finally {
+      this.setState({ preparing: false });
+    }
+  };
+
   render() {
     return (
       <Grid item>
@@ -63,9 +86,24 @@ export class QuestDetailComponent extends React.Component<Props, States> {
               </Select>
             </FormControl>
             <FormControl>
-              <TextField variant="outlined" label="QRを置く場所" value={this.state.quest.place ?? ""} onChange={this.onChangePlace.bind(this)} />
+              <TextField variant="outlined" label="場所のヒント" value={this.state.quest.place ?? ""} onChange={this.onChangePlace.bind(this)} />
             </FormControl>
           </form>
+          <fieldset className="room-target-fields" disabled={this.state.preparing}>
+            <legend>探索の目印</legend>
+            <p>図柄は全体が入るように正面から大きく撮ってください。図柄が未登録の場合はQRを使います。</p>
+            <label className="room-link-button">
+              図柄を撮影
+              <input type="file" accept="image/*" capture="environment" onChange={this.registerImage} className="room-file-input" />
+            </label>
+            <label className="room-link-button room-secondary">
+              画像を選ぶ
+              <input type="file" accept="image/*" onChange={this.registerImage} className="room-file-input" />
+            </label>
+            {this.state.quest.image_target && <button type="button" className="room-secondary" onClick={() => this.setImage(null)}>QRに戻す</button>}
+            {this.state.preparing && <p role="status">図柄を確認中…</p>}
+            {this.state.imageError && <p className="room-error" role="alert">{this.state.imageError}</p>}
+          </fieldset>
           <div className="room-quest-preview">
             {this.props.questions[this.state.quest.question_id] && (
               <div className="room-rune">
@@ -73,7 +111,10 @@ export class QuestDetailComponent extends React.Component<Props, States> {
                 <p>{this.props.questions[this.state.quest.question_id].question}</p>
               </div>
             )}
-            {this.state.quest.code && (
+            {this.state.quest.image_target && (
+              <img className="room-registered-target" src={this.state.quest.image_target} alt="登録した図柄" />
+            )}
+            {!this.state.quest.image_target && this.state.quest.code && (
               <div className="room-qr" role="img" aria-label="探索用QRコード">
                 <QRCode value={this.state.quest.code} includeMargin renderAs="svg" />
               </div>

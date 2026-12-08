@@ -82,6 +82,56 @@ class CooperativeRoomTest extends TestCase
         $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.phase', 'finished');
     }
 
+    public function test_image_checkpoint_requires_each_player_to_find_the_pattern()
+    {
+        $checkpoint = $this->checkpoint(1, '玄関', 'existing-qr', '隠された問題', 'かさ');
+        $image = 'data:image/jpeg;base64,registered-image';
+        $checkpoint->update(['image_target' => $image]);
+        $host = $this->postJson('/api/rooms')->assertCreated()->json();
+        $base = '/api/rooms/' . $host['room']['id'];
+        $haru = $this->postJson($base . '/join', ['name' => 'ハル'])->assertCreated()->json('token');
+        $mio = $this->postJson($base . '/join', ['name' => 'ミオ'])->assertCreated()->json('token');
+        $checkpoint->update(['image_target' => null]);
+
+        $start = $this->callRoom('POST', $base . '/start', $host['token'])->assertOk()
+            ->assertJsonPath('room.mode', 'image')->json('room');
+        $this->getJson($base . '/image-target/0')->assertForbidden();
+        $this->callRoom('GET', $base . '/image-target/0', $haru)->assertOk()->assertJsonPath('image', $image);
+        $this->callRoom('POST', $base . '/find', $haru, ['version' => $start['version'], 'code' => 'existing-qr'])
+            ->assertStatus(409)->assertJsonPath('room.phase', 'searching');
+
+        $found = $this->callRoom('POST', $base . '/image-found', $haru, ['checkpoint' => 0])
+            ->assertOk()->assertJsonPath('room.question', '隠された問題')
+            ->assertJsonPath('room.phase', 'answering')->assertJsonPath('room.canAnswer', false)->json('room');
+        $this->callRoom('POST', $base . '/image-found', $haru, ['checkpoint' => 0])
+            ->assertOk()->assertJsonPath('room.version', $found['version']);
+        $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.question', null)
+            ->assertJsonPath('room.finder', 'ハル')->assertJsonPath('room.phase', 'searching');
+        $this->callRoom('GET', $base, $host['token'])->assertOk()
+            ->assertJsonPath('room.players.0.found', true)->assertJsonPath('room.players.1.found', false);
+        $this->callRoom('POST', $base . '/answer', $haru, ['version' => $found['version'], 'answer' => 'かさ'])
+            ->assertStatus(409)->assertJsonPath('room.completed', 0);
+
+        $bothFound = $this->callRoom('POST', $base . '/image-found', $mio, ['checkpoint' => 0])
+            ->assertOk()->assertJsonPath('room.question', '隠された問題')
+            ->assertJsonPath('room.finder', 'ミオ')->assertJsonPath('room.canAnswer', true)->json('room');
+        $this->callRoom('POST', $base . '/answer', $haru, ['version' => $bothFound['version'], 'answer' => 'かさ'])
+            ->assertOk()->assertJsonPath('room.phase', 'finished');
+        $this->callRoom('POST', $base . '/image-found', $mio, ['checkpoint' => 0])
+            ->assertStatus(409)->assertJsonPath('room.phase', 'finished');
+    }
+
+    public function test_quest_rejects_invalid_image_data()
+    {
+        $quest = $this->checkpoint(1, '玄関', 'existing-qr', '隠された問題', 'かさ');
+        $this->postJson('/api/quest', [[
+            'id' => $quest->id,
+            'image_target' => 'data:image/jpeg;base64,bm90IGFuIGltYWdl',
+        ]])->assertUnprocessable()->assertJsonValidationErrors('0.image_target');
+
+        $this->assertNull($quest->fresh()->image_target);
+    }
+
     private function checkpoint(int $order, string $place, string $code, string $text, string $answer): Quest
     {
         $question = Question::create(['level' => 1, 'question' => $text, 'answer' => $answer, 'hint' => 'ヒント']);

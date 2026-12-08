@@ -1,9 +1,11 @@
 import React, { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
-import { RoomSession, RoomState, roomError } from "../../service/Room";
+import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Room";
 import { Shell } from "./Shell";
 import { ExplorationStage } from "./ExplorationStage";
+import { loadPatternImage } from "./imagePattern";
+import { usePattern } from "./usePattern";
 import { readQrPhoto } from "./readQr";
 import { useCamera } from "./useCamera";
 import { readSession, roomService, sessionKey, useRoom } from "./useRoom";
@@ -13,7 +15,7 @@ function Status({ connection }: { connection: string }) {
 }
 
 function Progress({ room }: { room: RoomState }) {
-  return <p className="room-tag">見つけたQR {room.completed + Number(room.phase === "answering")} / {room.total}</p>;
+  return <p className="room-tag">見つけた目印 {room.completed + Number(room.phase === "answering")} / {room.total}</p>;
 }
 
 function useReveal(active: boolean) {
@@ -43,7 +45,7 @@ function Projection({ room, opening }: { room: RoomState; opening: boolean }) {
 
   return (
     <div className="room-rune" aria-live="polite">
-      <span>{room.finder} がQRを見つけた！</span>
+      <span>{room.mode === "image" ? "図柄を発見！" : room.finder + " がQRを見つけた！"}</span>
       <strong>{opening ? "謎がひらく…" : room.question}</strong>
     </div>
   );
@@ -104,7 +106,7 @@ function invitationUrl(path: string) {
 function Host({ id }: { id: string }) {
   const [session] = useState(() => readSession(sessionKey(id, "host")));
   const { room, action, connection, reveal } = useRoom(id, session);
-  const opening = useReveal(Boolean(room && reveal === room.version));
+  const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const joinPath = "/rooms/" + id + "/join";
@@ -149,14 +151,19 @@ function Host({ id }: { id: string }) {
             <Progress room={room} />
             {room.players.length ? (
               <div className="room-players">
-                {room.players.map(player => (
-                  <article className="room-preview" key={player.id}>
-                    <h3>{player.name}</h3>
-                    <ExplorationStage mode={stageMode(room.phase)} animate={opening}>
-                      <Projection room={room} opening={opening} />
-                    </ExplorationStage>
-                  </article>
-                ))}
+                {room.players.map(player => {
+                  const perspective: RoomState = room.mode === "image"
+                    ? { ...room, phase: player.found ? "answering" : "searching" }
+                    : room;
+                  return (
+                    <article className="room-preview" key={player.id}>
+                      <h3>{player.name}</h3>
+                      <ExplorationStage mode={stageMode(perspective.phase)} animate={opening}>
+                        <Projection room={perspective} opening={opening} />
+                      </ExplorationStage>
+                    </article>
+                  );
+                })}
               </div>
             ) : <p>まだ参加者がいません。</p>}
           </section>
@@ -184,9 +191,9 @@ function PlayerRoom({ id }: { id: string }) {
   const capture = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
-  const opening = useReveal(Boolean(room && reveal === room.version));
+  const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
 
-  const send = async (kind: "find" | "answer", payload: object) => {
+  const send = async (kind: RoomAction, payload: object) => {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
@@ -201,12 +208,20 @@ function PlayerRoom({ id }: { id: string }) {
     }
   };
 
+  const isImage = room?.mode === "image";
+  const searching = room?.phase === "searching";
+  const pattern = usePattern(id, session?.token, room?.completed ?? 0, searching && isImage);
+  const target = pattern.current;
+  const targetReady = !isImage || Boolean(target?.match);
   const camera = useCamera(
-    room?.phase === "searching" || room?.phase === "answering",
-    room?.phase === "searching",
+    searching || room?.phase === "answering",
+    searching && targetReady,
     async code => {
-      if (room?.phase === "searching") await send("find", { code });
+      if (room?.phase !== "searching") return;
+      if (isImage) await send("image-found", { checkpoint: room.completed });
+      else await send("find", { code });
     },
+    isImage ? target?.scan : undefined,
   );
 
   const scanPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -216,11 +231,17 @@ function PlayerRoom({ id }: { id: string }) {
     setError(undefined);
     setReadingPhoto(true);
     try {
-      const code = await readQrPhoto(file);
-      if (code) {
-        await send("find", { code });
+      if (isImage) {
+        const image = await loadPatternImage(file);
+        if (target?.match?.(image, image.naturalWidth, image.naturalHeight)) {
+          await send("image-found", { checkpoint: room.completed });
+        } else {
+          setError({ message: "図柄を確認できませんでした。全体がはっきり写るように撮り直してください。", version: room.version });
+        }
       } else {
-        setError({ message: "写真からQRを読み取れませんでした。QR全体が写るように撮り直してください。", version: room.version });
+        const code = await readQrPhoto(file);
+        if (code) await send("find", { code });
+        else setError({ message: "写真からQRを読み取れませんでした。QR全体が写るように撮り直してください。", version: room.version });
       }
     } catch {
       setError({ message: "写真を開けませんでした。別の写真を選ぶか、撮り直してください。", version: room.version });
@@ -287,31 +308,40 @@ function PlayerRoom({ id }: { id: string }) {
               {room.phase === "waiting" && <p>参加者 {room.players.length}人。管理者の開始を待ってね。</p>}
               {room.phase === "searching" && (
                 <div className="room-scan-controls">
+                  {isImage && room.finder && (
+                    <p role="status">{room.finder} が図柄を見つけたよ！ 自分のカメラでも見つけよう。</p>
+                  )}
+                  {!targetReady && (target?.failed
+                    ? <button type="button" onClick={pattern.retry}>図柄の読み込みをやり直す</button>
+                    : <p role="status">図柄の読み取りを準備中…</p>)}
                   <div className="room-scan-actions">
                     {camera.available && !camera.live && (
-                      <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={camera.opening || readingPhoto}>
+                      <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={!targetReady || camera.opening || readingPhoto}>
                         {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
                       </button>
                     )}
                     {!camera.live && (
                       <>
-                        <button type="button" className={camera.available ? "room-secondary" : undefined} onClick={() => selectPhoto(capture)} disabled={busy || readingPhoto}>QRを撮影して読む</button>
-                        <button type="button" className="room-secondary" onClick={() => selectPhoto(gallery)} disabled={busy || readingPhoto}>写真を選ぶ</button>
+                        <button type="button" className={camera.available ? "room-secondary" : undefined} onClick={() => selectPhoto(capture)} disabled={!targetReady || busy || readingPhoto}>{isImage ? "図柄を撮影して読む" : "QRを撮影して読む"}</button>
+                        <button type="button" className="room-secondary" onClick={() => selectPhoto(gallery)} disabled={!targetReady || busy || readingPhoto}>写真を選ぶ</button>
                       </>
                     )}
                   </div>
                   <input ref={capture} type="file" accept="image/*" capture="environment" onChange={scanPhoto} hidden />
                   <input ref={gallery} type="file" accept="image/*" onChange={scanPhoto} hidden />
-                  {readingPhoto && <p role="status">写真のQRを確認しています…</p>}
-                  {camera.live && <p role="status">{busy ? "QRを確認中…" : "QRを読み取り枠に入れてね。"}</p>}
+                  {readingPhoto && <p role="status">写真を確認しています…</p>}
+                  {camera.live && <p role="status">{busy ? "確認中…" : isImage ? "図柄全体をカメラに映してね。" : "QRを読み取り枠に入れてね。"}</p>}
                   {camera.error && <p className="room-error" role="alert">{camera.error}</p>}
                 </div>
               )}
               {room.phase === "answering" && !opening && (
-                <form className="room-answer" onSubmit={event => { event.preventDefault(); send("answer", { answer }); }}>
+                <form className="room-answer" onSubmit={event => { event.preventDefault(); if (room.canAnswer) send("answer", { answer }); }}>
                   <label htmlFor="room-answer">こたえ</label>
                   <input id="room-answer" value={answer} onChange={event => setAnswer(event.target.value)} autoComplete="off" maxLength={255} required />
-                  <button disabled={busy || !answer.trim() || Boolean(connection)}>{busy ? "回答を確認中…" : "こたえる →"}</button>
+                  {isImage && !room.canAnswer && (
+                    <p role="status">全員が見つけたら回答できます（{room.players.filter(member => member.found).length} / {room.players.length}人）。</p>
+                  )}
+                  <button disabled={!room.canAnswer || busy || !answer.trim() || Boolean(connection)}>{busy ? "回答を確認中…" : "こたえる →"}</button>
                   {room.hint && <button type="button" className="room-secondary" aria-expanded={hint} onClick={() => setHint(!hint)}>{hint ? "ヒントをとじる" : "ヒントをみる"}</button>}
                   {hint && <p>{room.hint}</p>}
                 </form>

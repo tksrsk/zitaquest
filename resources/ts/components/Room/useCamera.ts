@@ -19,15 +19,22 @@ function cameraError(name: string): string {
   }
 }
 
-export function useCamera(active: boolean, scanning: boolean, onCode: (code: string) => Promise<void>) {
+export function useCamera(
+  active: boolean,
+  scanning: boolean,
+  onCode: (code: string) => Promise<void>,
+  readImage?: (video: HTMLVideoElement) => boolean,
+) {
   const video = useRef<HTMLVideoElement>(null);
   const handler = useRef(onCode);
   const scanEnabled = useRef(scanning);
+  const imageReader = useRef(readImage);
   const resumePlayback = useRef<(() => Promise<void>) | null>(null);
   const restorePlayback = useRef<(() => void) | null>(null);
   const reconnectAttempted = useRef(false);
   handler.current = onCode;
   scanEnabled.current = scanning;
+  imageReader.current = readImage;
   const [enabled, setEnabled] = useState(false);
   const [live, setLive] = useState(false);
   const [needsPlayback, setNeedsPlayback] = useState(false);
@@ -70,7 +77,10 @@ export function useCamera(active: boolean, scanning: boolean, onCode: (code: str
 
     const read = async () => {
       if (stopped || !scanEnabled.current || pending || !context || !element.videoWidth || element.readyState < 2) return;
-      const code = readQr(context, element, element.videoWidth, element.videoHeight, 640);
+      const detect = imageReader.current;
+      const code = detect
+        ? detect(element) ? "image" : null
+        : readQr(context, element, element.videoWidth, element.videoHeight, 640);
       if (!code || (code === lastCode && Date.now() - lastRead < 2000)) return;
       lastCode = code;
       lastRead = Date.now();

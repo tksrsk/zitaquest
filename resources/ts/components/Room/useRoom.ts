@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RoomService, RoomSession, RoomState, roomError } from "../../service/Room";
+import { RoomAction, RoomService, RoomSession, RoomState, roomError } from "../../service/Room";
 
 export const roomService = new RoomService();
 
@@ -27,8 +27,8 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     if (current && current.version >= next.version) return;
 
     if (connected.current && current?.phase === "searching" && next.phase === "answering"
-      && next.version === current.version + 1) {
-      setReveal(next.version);
+      && current.completed === next.completed) {
+      setReveal(next.completed);
     }
 
     previous.current = next;
@@ -67,7 +67,7 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     };
   }, [roomId, session, apply]);
 
-  const action = async (kind: "start" | "find" | "answer", payload: object = {}) => {
+  const action = async (kind: RoomAction, payload: object = {}) => {
     if (!session || !room) return;
     try {
       const next = await roomService.action(roomId, session.token, kind, { ...payload, version: room.version });

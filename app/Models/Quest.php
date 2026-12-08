@@ -15,5 +15,6 @@ class Quest extends Model
         'no',
         'place',
         'code',
+        'image_target',
     ];
 }

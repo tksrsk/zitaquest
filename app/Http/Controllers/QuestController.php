@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use App\Models\Quest;
 
 class QuestController extends Controller
@@ -14,15 +16,38 @@ class QuestController extends Controller
 
     public function store()
     {
-        collect(request()->all())->map(function($params, $no) {
-            $params['no'] = $no + 1;
-            if (isset($params['id'])) {
-                Quest::find($params['id'])->fill($params)->save();
-            } else {
-                Quest::create($params + ['code' => Str::uuid()]);
+        $quests = collect(request()->all())->values();
+        foreach ($quests as $index => $quest) {
+            if (isset($quest['image_target'])) {
+                $this->validateTarget($quest['image_target'], $index);
+            }
+        }
+
+        DB::transaction(function () use ($quests) {
+            foreach ($quests as $index => $params) {
+                $params['no'] = $index + 1;
+                if (isset($params['id'])) {
+                    Quest::findOrFail($params['id'])->fill($params)->save();
+                } else {
+                    Quest::create($params + ['code' => Str::uuid()]);
+                }
             }
         });
 
         return Quest::all();
+    }
+
+    private function validateTarget($target, int $index): void
+    {
+        $prefix = 'data:image/jpeg;base64,';
+        $bytes = is_string($target) && strlen($target) <= 180000 && str_starts_with($target, $prefix)
+            ? base64_decode(substr($target, strlen($prefix)), true)
+            : false;
+        $size = $bytes ? @getimagesizefromstring($bytes) : false;
+        if (!$size || $size[2] !== IMAGETYPE_JPEG || max($size[0], $size[1]) > 640) {
+            throw ValidationException::withMessages([
+                $index . '.image_target' => ['図柄の画像を撮り直してください。'],
+            ]);
+        }
     }
 }
