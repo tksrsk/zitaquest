@@ -23,7 +23,7 @@ export function useCamera(
   active: boolean,
   scanning: boolean,
   onCode: (code: string) => Promise<void>,
-  readImage?: (video: HTMLVideoElement) => boolean,
+  readImage?: (video: HTMLVideoElement) => boolean | Promise<boolean>,
 ) {
   const video = useRef<HTMLVideoElement>(null);
   const handler = useRef(onCode);
@@ -78,14 +78,15 @@ export function useCamera(
     const read = async () => {
       if (stopped || !scanEnabled.current || pending || !context || !element.videoWidth || element.readyState < 2) return;
       const detect = imageReader.current;
-      const code = detect
-        ? detect(element) ? "image" : null
-        : readQr(context, element, element.videoWidth, element.videoHeight, 640);
-      if (!code || (code === lastCode && Date.now() - lastRead < 2000)) return;
-      lastCode = code;
-      lastRead = Date.now();
       pending = true;
       try {
+        const code = detect
+          ? await detect(element) ? "image" : null
+          : readQr(context, element, element.videoWidth, element.videoHeight, 640);
+        if (stopped || !scanEnabled.current || imageReader.current !== detect) return;
+        if (!code || (code === lastCode && Date.now() - lastRead < 2000)) return;
+        lastCode = code;
+        lastRead = Date.now();
         await handler.current(code);
       } finally {
         pending = false;

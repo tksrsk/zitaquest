@@ -1,12 +1,22 @@
 import { useEffect, useState } from "react";
-import { createPatternDetector, loadPatternImage } from "./imagePattern";
+import { loadPatternImage } from "./imagePattern";
+import { prepareMindPattern } from "./mindPattern";
 import { roomService } from "./useRoom";
 
-export function usePattern(id: string, token: string | undefined, checkpoint: number, searching: boolean) {
+export const patternModeLabels = {
+  standard: "MindAR 標準",
+  color: "MindAR ＋ 色補助",
+};
+
+export type PatternMode = keyof typeof patternModeLabels;
+type MatchPattern = (source: CanvasImageSource, width: number, height: number) => Promise<boolean>;
+
+export function usePattern(id: string, token: string | undefined, checkpoint: number, searching: boolean, mode: PatternMode) {
   const [state, setState] = useState<{
     checkpoint: number;
-    match?: ReturnType<typeof createPatternDetector>;
-    scan?: (video: HTMLVideoElement) => boolean;
+    mode: PatternMode;
+    match?: MatchPattern;
+    scan?: (video: HTMLVideoElement) => Promise<boolean>;
     failed?: boolean;
   }>();
   const [attempt, setAttempt] = useState(0);
@@ -14,27 +24,42 @@ export function usePattern(id: string, token: string | undefined, checkpoint: nu
   useEffect(() => {
     if (!searching || !token) return;
     let canceled = false;
+    let dispose: (() => void) | undefined;
     setState(undefined);
-    roomService.imageTarget(id, token, checkpoint).then(loadPatternImage).then(image => {
+    roomService.imageTarget(id, token, checkpoint).then(loadPatternImage).then(async image => {
       if (canceled) return;
-      const match = createPatternDetector(image);
-      let hits = 0;
+      const detector = await prepareMindPattern(image, mode === "color");
+      if (canceled) {
+        detector.dispose();
+        return;
+      }
+      const { match } = detector;
+      dispose = detector.dispose;
       setState({
         checkpoint,
+        mode,
         match,
-        scan(video) {
-          hits = match(video, video.videoWidth, video.videoHeight) ? hits + 1 : 0;
-          return hits >= 2;
+        async scan(video) {
+          try {
+            const found = await match(video, video.videoWidth, video.videoHeight);
+            return !canceled && found;
+          } catch {
+            if (!canceled) setState({ checkpoint, mode, failed: true });
+            return false;
+          }
         },
       });
     }).catch(() => {
-      if (!canceled) setState({ checkpoint, failed: true });
+      if (!canceled) setState({ checkpoint, mode, failed: true });
     });
-    return () => { canceled = true; };
-  }, [searching, token, id, checkpoint, attempt]);
+    return () => {
+      canceled = true;
+      dispose?.();
+    };
+  }, [searching, token, id, checkpoint, attempt, mode]);
 
   return {
-    current: state?.checkpoint === checkpoint ? state : undefined,
+    current: state?.checkpoint === checkpoint && state.mode === mode ? state : undefined,
     retry: () => setAttempt(count => count + 1),
   };
 }

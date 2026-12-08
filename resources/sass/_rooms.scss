@@ -322,6 +322,11 @@ body {
     background: #11172ef7;
 }
 
+.room-shell .room-pattern-option[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px #9df6f6;
+    color: #9df6f6;
+}
+
 .room-player-overlay {
     align-self: end;
     justify-self: center;

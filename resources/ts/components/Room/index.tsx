@@ -5,7 +5,7 @@ import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Roo
 import { Shell } from "./Shell";
 import { CLEAR_DURATION, CLEAR_RESULT_DELAY, ExplorationStage, FOUND_DURATION } from "./ExplorationStage";
 import { loadPatternImage } from "./imagePattern";
-import { usePattern } from "./usePattern";
+import { PatternMode, patternModeLabels, usePattern } from "./usePattern";
 import { readQrPhoto } from "./readQr";
 import { useCamera } from "./useCamera";
 import { readHostSession, readSession, removeHostSession, roomService, saveHostSession, savedHostRooms, sessionKey, useRoom } from "./useRoom";
@@ -261,6 +261,7 @@ function PlayerRoom({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; version?: number }>();
   const [readingPhoto, setReadingPhoto] = useState(false);
+  const [patternMode, setPatternMode] = useState<PatternMode>("standard");
   const capture = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -287,7 +288,7 @@ function PlayerRoom({ id }: { id: string }) {
 
   const isImage = room?.mode === "image";
   const searching = room?.phase === "searching";
-  const pattern = usePattern(id, session?.token, room?.completed ?? 0, searching && isImage);
+  const pattern = usePattern(id, session?.token, room?.completed ?? 0, searching && isImage, patternMode);
   const target = pattern.current;
   const targetReady = !isImage || Boolean(target?.match);
   const camera = useCamera(
@@ -310,7 +311,7 @@ function PlayerRoom({ id }: { id: string }) {
     try {
       if (isImage) {
         const image = await loadPatternImage(file);
-        if (target?.match?.(image, image.naturalWidth, image.naturalHeight)) {
+        if (await target?.match?.(image, image.naturalWidth, image.naturalHeight)) {
           await send("image-found", { checkpoint: room.completed });
         } else {
           setError({ message: "図柄を確認できませんでした。全体がはっきり写るように撮り直してください。", version: room.version });
@@ -404,6 +405,16 @@ function PlayerRoom({ id }: { id: string }) {
               )}
               {searching && (
                 <>
+                  {isImage && (["standard", "color"] as const).map(mode => (
+                    <button key={mode} type="button" className="room-secondary room-pattern-option"
+                      aria-pressed={patternMode === mode} disabled={busy || readingPhoto}
+                      onClick={() => {
+                        setPatternMode(mode);
+                        setError(undefined);
+                        menu.current?.removeAttribute("open");
+                        menu.current?.querySelector("summary")?.focus();
+                      }}>{patternModeLabels[mode]}</button>
+                  ))}
                   <button type="button" className="room-secondary" onClick={() => selectPhoto(capture)} disabled={!targetReady || busy || readingPhoto}>
                     {isImage ? "図柄を撮影して読む" : "QRを撮影して読む"}
                   </button>
@@ -440,9 +451,10 @@ function PlayerRoom({ id }: { id: string }) {
         {searching && room && (
           <>
             {isImage && room.finder && <p role="status">{room.finder} が図柄を見つけたよ！ 自分のカメラでも見つけよう。</p>}
+            {isImage && <p>読み取り方式：{patternModeLabels[patternMode]}</p>}
             {!targetReady && (target?.failed
-              ? <button type="button" onClick={pattern.retry}>図柄の読み込みをやり直す</button>
-              : <p role="status">図柄の読み取りを準備中…</p>)}
+              ? <button type="button" onClick={pattern.retry}>MindARの準備をやり直す</button>
+              : <p role="status">MindARを準備中…</p>)}
             {camera.available && !camera.live && (
               <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={!targetReady || camera.opening || readingPhoto}>
                 {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
