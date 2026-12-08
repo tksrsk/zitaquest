@@ -36,9 +36,25 @@ function useReveal(active: boolean, duration = 780) {
   return active && !finished && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+function useClearPresentation(finished: boolean, cleared: boolean) {
+  const active = finished && cleared;
+  const celebrating = useReveal(active, CLEAR_DURATION);
+  const showingIntro = useReveal(active, CLEAR_RESULT_DELAY);
+  return { celebrating, showingIntro };
+}
+
+function ClearResult({ total, intro, animate }: { total: number; intro: boolean; animate: boolean }) {
+  return (
+    <div key={intro ? "clear-intro" : "clear-result"}
+      className={"room-rune room-clear-result" + (animate && !intro ? " room-result-entrance" : "")} role="status">
+      <span>{intro ? "最後のこたえ" : total + " / " + total + " の謎を解いた"}</span>
+      <strong>{intro ? "正解！" : "ミッションクリア！"}</strong>
+    </div>
+  );
+}
+
 function Projection({ room, opening }: { room: RoomState; opening: boolean }) {
   if (room.phase === "waiting") return <div className="room-rune"><strong>開始を待っています</strong></div>;
-  if (room.phase === "finished") return <div className="room-rune"><strong>🎉 ぼうけんクリア！</strong></div>;
   if (room.phase === "searching") {
     return <div className="room-rune"><span>つぎの場所</span><strong>{room.place}</strong></div>;
   }
@@ -128,7 +144,9 @@ function invitationUrl(path: string) {
 
 function Host({ id }: { id: string }) {
   const [session] = useState(() => readHostSession(id));
-  const { room, action, connection, reveal } = useRoom(id, session);
+  const { room, action, connection, reveal, cleared } = useRoom(id, session);
+  const finished = room?.phase === "finished";
+  const { celebrating, showingIntro } = useClearPresentation(finished, cleared);
   const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -187,7 +205,6 @@ function Host({ id }: { id: string }) {
                 <p className="room-help">スマホでQRを読み、名前を入力して参加します。</p>
               </>
             )}
-            {room.phase === "finished" && <p>ぼうけんクリア！</p>}
             <div className="room-host-actions">
               {room.phase === "waiting" && (
                 <button type="button" onClick={start} disabled={busy || deleting || !room.players.length || Boolean(connection)}>
@@ -212,8 +229,10 @@ function Host({ id }: { id: string }) {
                   return (
                     <article className="room-preview" key={player.id}>
                       <h3>{player.name}</h3>
-                      <ExplorationStage mode={stageMode(perspective.phase)} animate={opening}>
-                        <Projection room={perspective} opening={opening} />
+                      <ExplorationStage mode={celebrating ? "clear" : stageMode(perspective.phase)} animate={opening || celebrating}>
+                        {finished
+                          ? <ClearResult total={room.total} intro={showingIntro} animate={cleared} />
+                          : <Projection room={perspective} opening={opening} />}
                       </ExplorationStage>
                     </article>
                   );
@@ -249,8 +268,7 @@ function PlayerRoom({ id }: { id: string }) {
   const imageCheckpoint = room?.mode === "image";
   const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed), imageCheckpoint ? FOUND_DURATION : undefined);
   const finished = room?.phase === "finished";
-  const celebrating = useReveal(finished && cleared, CLEAR_DURATION);
-  const showingClearIntro = useReveal(finished && cleared, CLEAR_RESULT_DELAY);
+  const { celebrating, showingIntro } = useClearPresentation(finished, cleared);
 
   const send = async (kind: RoomAction, payload: object) => {
     if (sending.current) return;
@@ -416,13 +434,7 @@ function PlayerRoom({ id }: { id: string }) {
             <Projection room={room} opening={opening} />
           </div>
         )}
-        {finished && room && (
-          <div key={showingClearIntro ? "clear-intro" : "clear-result"}
-            className={"room-rune room-clear-result" + (cleared && !showingClearIntro ? " room-result-entrance" : "")} role="status">
-            <span>{showingClearIntro ? "最後のこたえ" : room.total + " / " + room.total + " の謎を解いた"}</span>
-            <strong>{showingClearIntro ? "正解！" : "ミッションクリア！"}</strong>
-          </div>
-        )}
+        {finished && room && <ClearResult total={room.total} intro={showingIntro} animate={cleared} />}
         {room?.phase === "waiting" && <p>参加者 {room.players.length}人。管理者の開始を待ってね。</p>}
         {searching && room && (
           <>
