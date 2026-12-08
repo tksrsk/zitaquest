@@ -21,6 +21,30 @@ class CooperativeRoomTest extends TestCase
         return $app;
     }
 
+    public function test_question_deletion_preserves_questions_used_by_quests()
+    {
+        $quest = $this->checkpoint(1, '玄関', 'first', '問題', 'かさ');
+        $question = Question::create(['level' => 1, 'question' => '未使用の問題', 'hint' => 'ヒント', 'answer' => 'かさ']);
+
+        $this->deleteJson('/api/question/' . $quest->question_id)->assertStatus(409);
+        $this->assertDatabaseHas('questions', ['id' => $quest->question_id]);
+        $this->deleteJson('/api/question/' . $question->id)->assertNoContent();
+        $this->assertDatabaseMissing('questions', ['id' => $question->id]);
+    }
+
+    public function test_checkpoint_deletion_preserves_play_records()
+    {
+        $unused = $this->checkpoint(1, '玄関', 'first', '問題', 'かさ');
+        $used = $this->checkpoint(2, '本棚', 'second', '問題', 'つき');
+
+        $this->deleteJson('/api/quest/' . $unused->id)->assertNoContent();
+        $this->assertDatabaseMissing('quests', ['id' => $unused->id]);
+
+        $this->postJson('/api/game')->assertCreated();
+        $this->deleteJson('/api/quest/' . $used->id)->assertStatus(409);
+        $this->assertDatabaseHas('quests', ['id' => $used->id]);
+    }
+
     public function test_room_requires_checkpoints()
     {
         $this->postJson('/api/rooms')->assertUnprocessable()->assertJsonValidationErrors('room');

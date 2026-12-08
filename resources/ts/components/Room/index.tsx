@@ -90,7 +90,15 @@ export function RoomHostEntry() {
             {rooms.map(({ id, createdAt }) => (
               <li key={id}>
                 <Link to={"/rooms/" + id + "/host"}>
-                  ルーム {id.slice(0, 8)}{createdAt ? " ・ " + new Date(createdAt).toLocaleString("ja-JP") : ""}
+                  <span className="room-history-label">
+                    <strong>ルーム {id.slice(0, 8)}</strong>
+                    {createdAt && <time dateTime={new Date(createdAt).toISOString()}>
+                      {new Date(createdAt).toLocaleString("ja-JP", {
+                        year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+                      })}
+                    </time>}
+                  </span>
+                  <span className="room-history-chevron" aria-hidden="true" />
                 </Link>
               </li>
             ))}
@@ -177,15 +185,19 @@ function Host({ id }: { id: string }) {
                 </div>
                 <a href={url} target="_blank" rel="noopener noreferrer">プレイヤー画面を開く ↗</a>
                 <p className="room-help">スマホでQRを読み、名前を入力して参加します。</p>
-                <button type="button" onClick={start} disabled={busy || deleting || !room.players.length || Boolean(connection)}>
-                  {busy ? "開始中…" : "ぼうけんを始める"}
-                </button>
               </>
             )}
             {room.phase === "finished" && <p>ぼうけんクリア！</p>}
-            <button type="button" onClick={remove} disabled={busy || deleting || Boolean(connection)}>
-              {deleting ? "削除中…" : "ルームを削除"}
-            </button>
+            <div className="room-host-actions">
+              {room.phase === "waiting" && (
+                <button type="button" onClick={start} disabled={busy || deleting || !room.players.length || Boolean(connection)}>
+                  {busy ? "開始中…" : "ぼうけんを始める"}
+                </button>
+              )}
+              <button type="button" className="room-delete-button" onClick={remove} disabled={busy || deleting || Boolean(connection)}>
+                {deleting ? "削除中…" : "ルームを削除"}
+              </button>
+            </div>
             {error && <p role="alert" className="room-error">{error}</p>}
           </section>
           <section className="room-panel">
@@ -232,6 +244,7 @@ function PlayerRoom({ id }: { id: string }) {
   const [readingPhoto, setReadingPhoto] = useState(false);
   const capture = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
   const sending = useRef(false);
   const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
 
@@ -293,6 +306,7 @@ function PlayerRoom({ id }: { id: string }) {
   };
 
   const selectPhoto = (input: React.RefObject<HTMLInputElement>) => {
+    menu.current?.removeAttribute("open");
     camera.close();
     input.current?.click();
   };
@@ -322,81 +336,113 @@ function PlayerRoom({ id }: { id: string }) {
   };
 
   const showCamera = camera.live || camera.opening || camera.needsPlayback;
-  const player = room?.players.find(member => member.id === session?.playerId);
   const message = error?.version === room?.version ? error?.message : undefined;
+  const answering = room?.phase === "answering";
+
+  if (!session) return (
+    <Shell player section="プレイヤー">
+      <section className="room-panel">
+        <h1>探索に参加</h1>
+        <p>みんなに表示する名前を入れてね。</p>
+        <form onSubmit={join}>
+          <label htmlFor="room-name">なまえ</label>
+          <input id="room-name" value={name} onChange={event => setName(event.target.value)} autoComplete="off" maxLength={30} required />
+          <button disabled={busy || !name.trim()}>{busy ? "参加中…" : "探検へすすむ"}</button>
+        </form>
+        {message && <p className="room-error" role="alert">{message}</p>}
+      </section>
+    </Shell>
+  );
 
   return (
-    <Shell player section="プレイヤー">
-      {!session ? (
-        <section className="room-panel">
-          <h1>探索に参加</h1>
-          <p>みんなに表示する名前を入れてね。</p>
-          <form onSubmit={join}>
-            <label htmlFor="room-name">なまえ</label>
-            <input id="room-name" value={name} onChange={event => setName(event.target.value)} autoComplete="off" maxLength={30} required />
-            <button disabled={busy || !name.trim()}>{busy ? "参加中…" : "探検へすすむ →"}</button>
+    <main className="room-shell room-player-view" aria-label="プレイヤーの探索画面">
+      <ExplorationStage mode={room ? stageMode(room.phase) : "idle"} animate={opening} camera={showCamera} video={camera.video}>
+        {null}
+      </ExplorationStage>
+      <div className="room-player-toolbar">
+        {room && <Progress room={room} />}
+        {room && (searching || (answering && (camera.available || room.hint))) && (
+          <details ref={menu} className="room-player-menu" onKeyDown={event => {
+            if (event.key === "Escape") {
+              menu.current?.removeAttribute("open");
+              menu.current?.querySelector("summary")?.focus();
+            }
+          }}>
+            <summary><span className="room-menu-icon" aria-hidden="true" />操作</summary>
+            <div className="room-player-menu-actions">
+              {camera.live && (
+                <button type="button" className="room-secondary" onClick={() => {
+                  camera.close();
+                  menu.current?.removeAttribute("open");
+                  menu.current?.querySelector("summary")?.focus();
+                }}>カメラを止める</button>
+              )}
+              {searching && (
+                <>
+                  <button type="button" className="room-secondary" onClick={() => selectPhoto(capture)} disabled={!targetReady || busy || readingPhoto}>
+                    {isImage ? "図柄を撮影して読む" : "QRを撮影して読む"}
+                  </button>
+                  <button type="button" className="room-secondary" onClick={() => selectPhoto(gallery)} disabled={!targetReady || busy || readingPhoto}>写真を選ぶ</button>
+                </>
+              )}
+              {answering && room.hint && (
+                <button type="button" className="room-secondary" aria-expanded={hint} onClick={() => {
+                  setHint(!hint);
+                  menu.current?.removeAttribute("open");
+                  menu.current?.querySelector("summary")?.focus();
+                }}>{hint ? "ヒントをとじる" : "ヒントをみる"}</button>
+              )}
+              {answering && camera.available && !camera.live && (
+                <button type="button" className="room-secondary" disabled={camera.opening}
+                  onClick={camera.needsPlayback ? camera.resume : camera.open}>
+                  {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
+                </button>
+              )}
+            </div>
+          </details>
+        )}
+      </div>
+      <div className="room-player-overlay">
+        <Status connection={connection} />
+        {!room && !connection && <p role="status">ルームに接続中…</p>}
+        {room && <Projection room={room} opening={opening} />}
+        {room?.phase === "waiting" && <p>参加者 {room.players.length}人。管理者の開始を待ってね。</p>}
+        {searching && room && (
+          <>
+            {isImage && room.finder && <p role="status">{room.finder} が図柄を見つけたよ！ 自分のカメラでも見つけよう。</p>}
+            {!targetReady && (target?.failed
+              ? <button type="button" onClick={pattern.retry}>図柄の読み込みをやり直す</button>
+              : <p role="status">図柄の読み取りを準備中…</p>)}
+            {camera.available && !camera.live && (
+              <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={!targetReady || camera.opening || readingPhoto}>
+                {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
+              </button>
+            )}
+            {!camera.available && <p>右上の「操作」から写真を撮影するか選んでね。</p>}
+            {readingPhoto && <p role="status">写真を確認しています…</p>}
+            {camera.live && <p role="status">{busy ? "確認中…" : isImage ? "図柄全体をカメラに映してね。" : "QRを読み取り枠に入れてね。"}</p>}
+            {camera.error && <p className="room-error" role="alert">{camera.error}</p>}
+          </>
+        )}
+        {answering && room && !opening && (
+          <form className="room-answer" onSubmit={event => { event.preventDefault(); if (room.canAnswer) send("answer", { answer }); }}>
+            <label htmlFor="room-answer">こたえ</label>
+            <div className="room-player-answer-fields">
+              <input id="room-answer" value={answer} onChange={event => setAnswer(event.target.value)} autoComplete="off" maxLength={255} required />
+              <button disabled={!room.canAnswer || busy || !answer.trim() || Boolean(connection)}>{busy ? "確認中…" : "こたえる"}</button>
+            </div>
+            {isImage && !room.canAnswer && (
+              <p role="status">全員が見つけたら回答できます（{room.players.filter(member => member.found).length} / {room.players.length}人）。</p>
+            )}
+            {hint && room.hint && <p>{room.hint}</p>}
           </form>
-        </section>
-      ) : (
-        <>
-          <h1>{room?.phase === "finished" ? "ミッションクリア" : "おうち探検"}</h1>
-          <Status connection={connection} />
-          {!room && !connection && <p role="status">ルームに接続中…</p>}
-          {room && (
-            <>
-              {player && <p>{player.name} の探索</p>}
-              <Progress room={room} />
-              <ExplorationStage mode={stageMode(room.phase)} animate={opening} camera={showCamera} video={camera.video}>
-                <Projection room={room} opening={opening} />
-              </ExplorationStage>
-              {room.phase === "waiting" && <p>参加者 {room.players.length}人。管理者の開始を待ってね。</p>}
-              {room.phase === "searching" && (
-                <div className="room-scan-controls">
-                  {isImage && room.finder && (
-                    <p role="status">{room.finder} が図柄を見つけたよ！ 自分のカメラでも見つけよう。</p>
-                  )}
-                  {!targetReady && (target?.failed
-                    ? <button type="button" onClick={pattern.retry}>図柄の読み込みをやり直す</button>
-                    : <p role="status">図柄の読み取りを準備中…</p>)}
-                  <div className="room-scan-actions">
-                    {camera.available && !camera.live && (
-                      <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={!targetReady || camera.opening || readingPhoto}>
-                        {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
-                      </button>
-                    )}
-                    {!camera.live && (
-                      <>
-                        <button type="button" className={camera.available ? "room-secondary" : undefined} onClick={() => selectPhoto(capture)} disabled={!targetReady || busy || readingPhoto}>{isImage ? "図柄を撮影して読む" : "QRを撮影して読む"}</button>
-                        <button type="button" className="room-secondary" onClick={() => selectPhoto(gallery)} disabled={!targetReady || busy || readingPhoto}>写真を選ぶ</button>
-                      </>
-                    )}
-                  </div>
-                  <input ref={capture} type="file" accept="image/*" capture="environment" onChange={scanPhoto} hidden />
-                  <input ref={gallery} type="file" accept="image/*" onChange={scanPhoto} hidden />
-                  {readingPhoto && <p role="status">写真を確認しています…</p>}
-                  {camera.live && <p role="status">{busy ? "確認中…" : isImage ? "図柄全体をカメラに映してね。" : "QRを読み取り枠に入れてね。"}</p>}
-                  {camera.error && <p className="room-error" role="alert">{camera.error}</p>}
-                </div>
-              )}
-              {room.phase === "answering" && !opening && (
-                <form className="room-answer" onSubmit={event => { event.preventDefault(); if (room.canAnswer) send("answer", { answer }); }}>
-                  <label htmlFor="room-answer">こたえ</label>
-                  <input id="room-answer" value={answer} onChange={event => setAnswer(event.target.value)} autoComplete="off" maxLength={255} required />
-                  {isImage && !room.canAnswer && (
-                    <p role="status">全員が見つけたら回答できます（{room.players.filter(member => member.found).length} / {room.players.length}人）。</p>
-                  )}
-                  <button disabled={!room.canAnswer || busy || !answer.trim() || Boolean(connection)}>{busy ? "回答を確認中…" : "こたえる →"}</button>
-                  {room.hint && <button type="button" className="room-secondary" aria-expanded={hint} onClick={() => setHint(!hint)}>{hint ? "ヒントをとじる" : "ヒントをみる"}</button>}
-                  {hint && <p>{room.hint}</p>}
-                </form>
-              )}
-              {room.phase === "finished" && <p>ぜんぶの謎をといたね！</p>}
-            </>
-          )}
-        </>
-      )}
-      {message && <p className="room-error" role="alert">{message}</p>}
-    </Shell>
+        )}
+        {room?.phase === "finished" && <p>ぜんぶの謎をといたね！</p>}
+        {message && <p className="room-error" role="alert">{message}</p>}
+      </div>
+      <input ref={capture} type="file" accept="image/*" capture="environment" onChange={scanPhoto} hidden />
+      <input ref={gallery} type="file" accept="image/*" onChange={scanPhoto} hidden />
+    </main>
   );
 }
 

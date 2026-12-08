@@ -1,7 +1,6 @@
 import React, { ChangeEvent } from "react";
 
 import {
-  Grid,
   Paper,
   Button,
   TextField,
@@ -16,10 +15,13 @@ import { QuestionService, IQuestion } from "../../service/Question";
 
 interface Props {
   question: IQuestion;
+  fieldId: string;
+  onRemove: () => void;
 }
 
 interface States {
-  error: boolean;
+  error: string;
+  busy: boolean;
   question: IQuestion;
 }
 
@@ -29,7 +31,7 @@ export class QuestionDetailComponent extends React.Component<Props, States> {
   constructor(props: Props) {
     super(props);
 
-    this.state = { error: false, question: { ...props.question }};
+    this.state = { error: "", busy: false, question: { ...props.question }};
   }
 
   private onChangeLevel(event: ChangeEvent<{ value: unknown }>) {
@@ -57,49 +59,83 @@ export class QuestionDetailComponent extends React.Component<Props, States> {
   }
 
   private offError() {
-    this.setState({ error: false });
+    this.setState({ error: "" });
   }
 
-  private save() {
-    this.questionService.save(this.state.question).catch(() => {
-      this.setState({ error: true });
-    });
+  private async save() {
+    if (this.state.busy) return;
+    this.setState({ busy: true, error: "" });
+    try {
+      const { data } = await this.questionService.save(this.state.question);
+      if (typeof data === "object") {
+        this.setState(({ question }) => ({ question: { ...question, id: data.id } }));
+      }
+    } catch {
+      this.setState({ error: "保存に失敗しました。" });
+    } finally {
+      this.setState({ busy: false });
+    }
+  }
+
+  private async remove() {
+    if (this.state.busy || !window.confirm("この問題を削除しますか？")) return;
+    const { id } = this.state.question;
+    this.setState({ busy: true, error: "" });
+    try {
+      if (id) await this.questionService.remove(id);
+    } catch (failure) {
+      if (failure.response?.status !== 404) {
+        this.setState({
+          error: failure.response?.status === 409 ? failure.response.data.message : "削除に失敗しました。",
+          busy: false,
+        });
+        return;
+      }
+    }
+    this.props.onRemove();
   }
 
   render() {
+    const { fieldId } = this.props;
+    const { busy, error, question } = this.state;
+
     return (
-      <Grid item>
-        <Paper className="room-panel room-editor-card" elevation={3}>
-          <form noValidate className="room-editor-fields">
-            <FormControl>
-              <InputLabel>難易度</InputLabel>
-              <Select value={this.state.question.level ?? ""} onChange={this.onChangeLevel.bind(this)}>
-                <MenuItem value="1">簡単</MenuItem>
-                <MenuItem value="2">普通</MenuItem>
-                <MenuItem value="3">難しい</MenuItem>
-              </Select>
-            </FormControl>
-            <FormControl>
-              <TextField variant="outlined" label="問題文" multiline rows={5} defaultValue={this.state.question.question ?? ""} onChange={this.onChangeQuestion.bind(this)} />
-            </FormControl>
-            <FormControl>
-              <TextField variant="outlined" label="ヒント" defaultValue={this.state.question.hint ?? ""} onChange={this.onChangeHint.bind(this)} />
-            </FormControl>
-            <FormControl>
-              <TextField variant="outlined" label="回答" defaultValue={this.state.question.answer ?? ""} onChange={this.onChangeAnswer.bind(this)} />
-            </FormControl>
+      <>
+        <Paper component="article" className="room-panel room-editor-card room-question-card" elevation={0}>
+          <form noValidate onSubmit={event => { event.preventDefault(); this.save(); }}>
+            <div className="room-question-fields">
+              <TextField id={fieldId + "-prompt"} variant="outlined" label="問題文" multiline rows={7} fullWidth
+                defaultValue={question.question ?? ""} onChange={this.onChangeQuestion.bind(this)} />
+              <div className="room-question-settings">
+                <FormControl variant="outlined" size="small" fullWidth>
+                  <InputLabel id={fieldId + "-level-label"}>難易度</InputLabel>
+                  <Select labelId={fieldId + "-level-label"} label="難易度" value={question.level ?? ""} onChange={this.onChangeLevel.bind(this)}>
+                    <MenuItem value="1">簡単</MenuItem>
+                    <MenuItem value="2">普通</MenuItem>
+                    <MenuItem value="3">難しい</MenuItem>
+                  </Select>
+                </FormControl>
+                <TextField id={fieldId + "-answer"} variant="outlined" size="small" label="回答" fullWidth
+                  defaultValue={question.answer ?? ""} onChange={this.onChangeAnswer.bind(this)} />
+                <TextField id={fieldId + "-hint"} variant="outlined" size="small" label="ヒント" fullWidth
+                  defaultValue={question.hint ?? ""} onChange={this.onChangeHint.bind(this)} />
+              </div>
+            </div>
+            <div className="room-editor-card-footer">
+              <Button type="button" className="room-delete-button" disabled={busy} onClick={() => this.remove()}>削除</Button>
+              <Button type="submit" variant="contained" color="primary" disabled={busy}>保存</Button>
+            </div>
           </form>
-          <Button variant="contained" color="primary" onClick={this.save.bind(this)}>保存</Button>
         </Paper>
 
         <Snackbar
           anchorOrigin={{ vertical: "top", horizontal: "center" }}
-          open={this.state.error}
+          open={Boolean(error)}
           autoHideDuration={2000}
           onClose={this.offError.bind(this)}
-          message="保存に失敗しました"
+          message={error}
         />
-      </Grid>
+      </>
     );
   }
 }

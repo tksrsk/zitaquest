@@ -16,6 +16,10 @@ export class QuestionService extends HttpService {
   }
 
   save(data: IQuestion) {
-    return this.axios.post<IQuestion>(this.basePath, data);
+    return this.axios.post<IQuestion | boolean>(this.basePath, data);
+  }
+
+  remove(id: number) {
+    return this.axios.delete(this.basePath + "/" + id);
   }
 }

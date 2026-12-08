@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Support\Str;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use App\Models\Quest;
@@ -35,6 +36,21 @@ class QuestController extends Controller
         });
 
         return Quest::all();
+    }
+
+    public function destroy(Quest $quest)
+    {
+        try {
+            $quest->delete();
+        } catch (QueryException $exception) {
+            if (!in_array((string) $exception->getCode(), ['23000', '23503'], true)) {
+                throw $exception;
+            }
+
+            return response()->json(['message' => 'プレイ記録で使われているチェックポイントは削除できません。'], 409);
+        }
+
+        return response()->noContent();
     }
 
     private function validateTarget($target, int $index): void

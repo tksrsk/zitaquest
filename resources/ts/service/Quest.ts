@@ -19,4 +19,7 @@ export class QuestService extends HttpService {
   save(data: IQuest[]) {
     return this.axios.post<IQuest[]>(this.basePath, data);
   }
+  remove(id: number) {
+    return this.axios.delete(this.basePath + "/" + id);
+  }
 }
