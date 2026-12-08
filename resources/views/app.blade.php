@@ -5,6 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
         <title>ジタクエスト</title>
+        @if (config('app.join_origin'))
+            <meta name="zitaquest-join-origin" content="{{ config('app.join_origin') }}">
+        @endif
 
         <!-- Fonts -->
         <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap" />

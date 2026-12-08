@@ -1,17 +1,59 @@
 import { useEffect, useRef, useState } from "react";
-import jsQR from "jsqr";
+import { readQr } from "./readQr";
 
-export function useCamera(active: boolean, onCode: (code: string) => Promise<void>) {
+function cameraError(name: string): string {
+  switch (name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "カメラへのアクセスが拒否されました。このサイトとブラウザアプリの両方でカメラを許可してください。";
+    case "NotFoundError":
+    case "OverconstrainedError":
+      return "使えるカメラが見つかりません。";
+    case "NotReadableError":
+    case "AbortError":
+      return "カメラを起動できませんでした。ほかのタブやアプリでカメラを使っている場合は閉じてください。";
+    case "InvalidStateError":
+      return "このタブを開いた状態で、もう一度お試しください。";
+    default:
+      return "カメラに接続できません。このURLをSafariやChromeで直接開いてお試しください。";
+  }
+}
+
+export function useCamera(active: boolean, scanning: boolean, onCode: (code: string) => Promise<void>) {
   const video = useRef<HTMLVideoElement>(null);
   const handler = useRef(onCode);
+  const scanEnabled = useRef(scanning);
+  const resumePlayback = useRef<(() => Promise<void>) | null>(null);
+  const restorePlayback = useRef<(() => void) | null>(null);
+  const reconnectAttempted = useRef(false);
   handler.current = onCode;
+  scanEnabled.current = scanning;
   const [enabled, setEnabled] = useState(false);
   const [live, setLive] = useState(false);
+  const [needsPlayback, setNeedsPlayback] = useState(false);
   const [error, setError] = useState("");
+  const [reconnecting, setReconnecting] = useState(false);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const available = window.isSecureContext && typeof navigator.mediaDevices?.getUserMedia === "function";
 
   useEffect(() => {
-    if (!active || !enabled) {
+    if (!scanning) reconnectAttempted.current = false;
+    if (scanning && reconnecting && active && enabled) {
+      reconnectAttempted.current = true;
+      setReconnecting(false);
+      setConnectionAttempt(attempt => attempt + 1);
+    }
+  }, [scanning, reconnecting, active, enabled]);
+
+  useEffect(() => {
+    if (scanning && !needsPlayback) restorePlayback.current?.();
+  }, [scanning, needsPlayback]);
+
+  useEffect(() => {
+    if (!active || !enabled || !available) {
       setLive(false);
+      setNeedsPlayback(false);
+      setReconnecting(false);
       return;
     }
 
@@ -21,75 +63,137 @@ export function useCamera(active: boolean, onCode: (code: string) => Promise<voi
     let stream: MediaStream | undefined;
     let timer: number;
     let pending = false;
+    let playing = false;
     let lastCode = "";
     let lastRead = 0;
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d");
+    const context = document.createElement("canvas").getContext("2d");
 
     const read = async () => {
-      if (pending || !context || !element.videoWidth || element.readyState < 2) return;
-      const scale = Math.min(1, 640 / Math.max(element.videoWidth, element.videoHeight));
-      const width = Math.round(element.videoWidth * scale);
-      const height = Math.round(element.videoHeight * scale);
-      canvas.width = width;
-      canvas.height = height;
-      context.drawImage(element, 0, 0, width, height);
-      const pixels = context.getImageData(0, 0, width, height);
-      const code = jsQR(pixels.data, width, height);
-      if (!code || (code.data === lastCode && Date.now() - lastRead < 2000)) return;
-      lastCode = code.data;
+      if (stopped || !scanEnabled.current || pending || !context || !element.videoWidth || element.readyState < 2) return;
+      const code = readQr(context, element, element.videoWidth, element.videoHeight, 640);
+      if (!code || (code === lastCode && Date.now() - lastRead < 2000)) return;
+      lastCode = code;
       lastRead = Date.now();
       pending = true;
       try {
-        await handler.current(code.data);
+        await handler.current(code);
       } finally {
         pending = false;
       }
     };
 
-    const start = async () => {
+    const onStreamEnded = () => {
+      if (stopped) return;
+      setLive(false);
+      setNeedsPlayback(false);
+      resumePlayback.current = null;
+      restorePlayback.current = null;
+      if (!reconnectAttempted.current) {
+        setError("");
+        setReconnecting(true);
+      } else {
+        setEnabled(false);
+        setError("カメラとの接続が切れました。もう一度ひらいてください。");
+      }
+    };
+
+    const release = () => {
+      window.clearInterval(timer);
+      stream?.getTracks().forEach(track => {
+        track.removeEventListener("ended", onStreamEnded);
+        track.stop();
+      });
+      element.srcObject = null;
+    };
+
+    const play = async () => {
+      if (stopped || playing) return;
+      playing = true;
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error("カメラを使うには、このページをHTTPSで開いてください。");
-        }
-        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "environment" } });
-        if (stopped) {
-          stream.getTracks().forEach(track => track.stop());
-          return;
-        }
-        element.srcObject = stream;
+        element.muted = true;
+        element.playsInline = true;
         await element.play();
         if (stopped) return;
+        resumePlayback.current = null;
+        setNeedsPlayback(false);
+        setError("");
         setLive(true);
+        window.clearInterval(timer);
         timer = window.setInterval(read, 300);
       } catch (failure) {
-        stream?.getTracks().forEach(track => track.stop());
-        element.srcObject = null;
-        if (!stopped) {
+        if (stopped) return;
+        if (failure.name === "NotAllowedError") {
           setLive(false);
-          setEnabled(false);
-          setError(failure.name === "Error" ? failure.message : "カメラを開けません。ブラウザのカメラ許可を確認してください。");
+          resumePlayback.current = play;
+          setNeedsPlayback(true);
+          setError("カメラには接続できました。「映像を表示する」を押して再生してください。");
+          return;
         }
+        release();
+        setError("カメラには接続できましたが、映像を再生できませんでした。");
+        setEnabled(false);
+      } finally {
+        playing = false;
       }
+    };
+
+    const recoverPause = () => {
+      if (scanEnabled.current && !resumePlayback.current && element.paused && stream?.active) {
+        play();
+      }
+    };
+
+    const start = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: "environment" } },
+        });
+      } catch (failure) {
+        if (!stopped) {
+          setError(cameraError(failure.name));
+          setEnabled(false);
+        }
+        return;
+      }
+      if (stopped) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      stream.getVideoTracks().forEach(track => track.addEventListener("ended", onStreamEnded));
+      element.srcObject = stream;
+      restorePlayback.current = recoverPause;
+      element.addEventListener("pause", recoverPause);
+      await play();
     };
 
     start();
     return () => {
       stopped = true;
-      window.clearInterval(timer);
-      stream?.getTracks().forEach(track => track.stop());
-      element.srcObject = null;
+      resumePlayback.current = null;
+      restorePlayback.current = null;
+      element.removeEventListener("pause", recoverPause);
+      release();
     };
-  }, [active, enabled]);
+  }, [active, enabled, available, connectionAttempt]);
 
   return {
     video,
     live,
-    opening: active && enabled && !live,
+    available,
+    needsPlayback,
+    opening: active && enabled && !live && !needsPlayback,
     error,
     open: () => {
+      reconnectAttempted.current = false;
       setError("");
       setEnabled(true);
+    },
+    resume: () => resumePlayback.current?.(),
+    close: () => {
+      const source = video.current?.srcObject;
+      if (source && "getTracks" in source) source.getTracks().forEach(track => track.stop());
+      setEnabled(false);
     },
   };
 }

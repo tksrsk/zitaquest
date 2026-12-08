@@ -54,6 +54,8 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'join_origin' => env('ZITAQUEST_JOIN_ORIGIN'),
+
     'asset_url' => env('ASSET_URL', null),
 
     /*

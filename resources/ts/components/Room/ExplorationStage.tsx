@@ -196,7 +196,7 @@ export function ExplorationStage({ mode, camera = false, animate = false, video,
 
   return (
     <div className="room-stage">
-      {video && <video ref={video} autoPlay playsInline muted hidden={!camera} />}
+      {video && <video ref={video} autoPlay playsInline muted aria-hidden="true" />}
       <canvas ref={canvas} aria-hidden="true" />
       {!available && mode === "search" && <div className="room-scan-frame" aria-hidden="true" />}
       <div className="room-stage-content">{children}</div>

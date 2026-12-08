@@ -1,0 +1,70 @@
+# Copy this file to docker-compose.override.yml when using the external project volume.
+# Set ZITAQUEST_LAN_HOST to the host LAN address for local HTTPS.
+# Start the optional public Quick Tunnel with: docker compose up -d cloudflare
+services:
+    laravel.test:
+        build: !override
+            context: ./docker/local
+        image: zitaquest-local:php8.0
+        working_dir: /var/www/html
+        command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=80"]
+        ports: !override
+            - "${APP_PORT:-8080}:80"
+        volumes:
+            - type: volume
+              source: project
+              target: /var/www/html
+              volume:
+                  nocopy: true
+                  subpath: ${ZITAQUEST_PROJECT_SUBPATH:-Private/zitaquest}
+    https:
+        image: caddy:2-alpine
+        configs:
+            - source: zitaquest-caddyfile
+              target: /etc/caddy/Caddyfile
+        ports:
+            - "${ZITAQUEST_HTTPS_PORT:-8443}:8443"
+        networks:
+            - sail
+        depends_on:
+            - laravel.test
+        volumes:
+            - zitaquest-caddy:/data
+    cloudflare:
+        image: cloudflare/cloudflared:latest
+        command: ["tunnel", "--no-autoupdate", "--url", "http://laravel.test:80"]
+        profiles: ["tunnel"]
+        networks:
+            - sail
+        depends_on:
+            - laravel.test
+    mysql:
+        ports: !reset []
+    redis:
+        ports: !reset []
+    mailhog:
+        ports: !reset []
+
+volumes:
+    zitaquest-caddy:
+    project:
+        external: true
+        name: project
+
+configs:
+    zitaquest-caddyfile:
+        content: |
+            {
+                admin off
+                auto_https disable_redirects
+                skip_install_trust
+                default_sni ${ZITAQUEST_LAN_HOST:-127.0.0.1}
+                servers {
+                    protocols h1 h2
+                }
+            }
+
+            https://${ZITAQUEST_LAN_HOST:-127.0.0.1}:8443 {
+                tls internal
+                reverse_proxy laravel.test:80
+            }

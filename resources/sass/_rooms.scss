@@ -35,7 +35,7 @@ body {
         &.room-secondary { background: #383259; color: #fff5df; }
     }
 
-    input:not(.MuiInputBase-input) {
+    input:not([hidden]):not(.MuiInputBase-input) {
         display: block;
         width: 100%;
         min-height: 44px;
@@ -276,4 +276,10 @@ body {
 @media (max-width: 480px) {
     .room-home-hero { grid-template-columns: 1fr; }
     .room-home-map { max-width: 200px; grid-row: 1; }
+}
+
+.room-scan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
 }

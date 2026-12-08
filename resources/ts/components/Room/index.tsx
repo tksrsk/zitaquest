@@ -1,9 +1,10 @@
-import React, { FormEvent, useEffect, useRef, useState } from "react";
+import React, { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
 import { RoomSession, RoomState, roomError } from "../../service/Room";
 import { Shell } from "./Shell";
 import { ExplorationStage } from "./ExplorationStage";
+import { readQrPhoto } from "./readQr";
 import { useCamera } from "./useCamera";
 import { readSession, roomService, sessionKey, useRoom } from "./useRoom";
 
@@ -83,6 +84,23 @@ export function RoomHostEntry() {
   );
 }
 
+function invitationUrl(path: string) {
+  let origin = window.location.origin;
+  const configured = document.querySelector<HTMLMetaElement>('meta[name="zitaquest-join-origin"]')?.content;
+  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+  if (isLoopback && configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === "https:" || url.protocol === "http:") origin = url.origin;
+    } catch {
+      // The browser origin is usable when no valid override is configured.
+    }
+  }
+  const invite = new URL(window.location.pathname, origin);
+  invite.hash = path;
+  return invite.href;
+}
+
 function Host({ id }: { id: string }) {
   const [session] = useState(() => readSession(sessionKey(id, "host")));
   const { room, action, connection, reveal } = useRoom(id, session);
@@ -90,7 +108,7 @@ function Host({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const joinPath = "/rooms/" + id + "/join";
-  const url = window.location.origin + window.location.pathname + "#" + joinPath;
+  const url = invitationUrl(joinPath);
 
   const start = async () => {
     setError("");
@@ -162,6 +180,9 @@ function PlayerRoom({ id }: { id: string }) {
   const [hint, setHint] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; version?: number }>();
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const capture = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
   const opening = useReveal(Boolean(room && reveal === room.version));
 
@@ -181,11 +202,37 @@ function PlayerRoom({ id }: { id: string }) {
   };
 
   const camera = useCamera(
-    room?.phase === "searching" || opening,
+    room?.phase === "searching" || room?.phase === "answering",
+    room?.phase === "searching",
     async code => {
       if (room?.phase === "searching") await send("find", { code });
     },
   );
+
+  const scanPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || room?.phase !== "searching") return;
+    setError(undefined);
+    setReadingPhoto(true);
+    try {
+      const code = await readQrPhoto(file);
+      if (code) {
+        await send("find", { code });
+      } else {
+        setError({ message: "写真からQRを読み取れませんでした。QR全体が写るように撮り直してください。", version: room.version });
+      }
+    } catch {
+      setError({ message: "写真を開けませんでした。別の写真を選ぶか、撮り直してください。", version: room.version });
+    } finally {
+      setReadingPhoto(false);
+    }
+  };
+
+  const selectPhoto = (input: React.RefObject<HTMLInputElement>) => {
+    camera.close();
+    input.current?.click();
+  };
 
   useEffect(() => {
     setAnswer("");
@@ -209,6 +256,7 @@ function PlayerRoom({ id }: { id: string }) {
     }
   };
 
+  const showCamera = camera.live || camera.opening || camera.needsPlayback;
   const player = room?.players.find(member => member.id === session?.playerId);
   const message = error?.version === room?.version ? error?.message : undefined;
 
@@ -233,13 +281,28 @@ function PlayerRoom({ id }: { id: string }) {
             <>
               {player && <p>{player.name} の探索</p>}
               <Progress room={room} />
-              <ExplorationStage mode={stageMode(room.phase)} animate={opening} camera={camera.live} video={camera.video}>
+              <ExplorationStage mode={stageMode(room.phase)} animate={opening} camera={showCamera} video={camera.video}>
                 <Projection room={room} opening={opening} />
               </ExplorationStage>
               {room.phase === "waiting" && <p>参加者 {room.players.length}人。管理者の開始を待ってね。</p>}
               {room.phase === "searching" && (
                 <div className="room-scan-controls">
-                  {!camera.live && <button type="button" onClick={camera.open} disabled={camera.opening}>{camera.opening ? "カメラを準備中…" : "カメラをひらく"}</button>}
+                  <div className="room-scan-actions">
+                    {camera.available && !camera.live && (
+                      <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={camera.opening || readingPhoto}>
+                        {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
+                      </button>
+                    )}
+                    {!camera.live && (
+                      <>
+                        <button type="button" className={camera.available ? "room-secondary" : undefined} onClick={() => selectPhoto(capture)} disabled={busy || readingPhoto}>QRを撮影して読む</button>
+                        <button type="button" className="room-secondary" onClick={() => selectPhoto(gallery)} disabled={busy || readingPhoto}>写真を選ぶ</button>
+                      </>
+                    )}
+                  </div>
+                  <input ref={capture} type="file" accept="image/*" capture="environment" onChange={scanPhoto} hidden />
+                  <input ref={gallery} type="file" accept="image/*" onChange={scanPhoto} hidden />
+                  {readingPhoto && <p role="status">写真のQRを確認しています…</p>}
                   {camera.live && <p role="status">{busy ? "QRを確認中…" : "QRを読み取り枠に入れてね。"}</p>}
                   {camera.error && <p className="room-error" role="alert">{camera.error}</p>}
                 </div>
