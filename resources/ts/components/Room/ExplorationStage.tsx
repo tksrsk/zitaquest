@@ -80,7 +80,7 @@ void main() {
             lights += mix(cyan, gold, step(.74, fract(j * .61))) * glow(length(q - point), .007)
                     * (1. - smoothstep(.19, .62, elapsed));
         }
-    } else if (mode > 3.5) {
+    } else if (mode > 3.5 && mode < 4.5) {
         vec2 center = (p - vec2(0., .12)) / min(1., resolution.x / resolution.y);
         float radius = length(center);
         float angle = atan(center.y, center.x);
@@ -110,6 +110,27 @@ void main() {
             vec3 paper = mix(gold, warm, step(.47, fract(j * .81)));
             lights += mix(paper, cyan, step(.79, fract(j * .81))) * alpha;
         }
+    } else if (mode > 4.5) {
+        vec2 center = p - vec2(0., .10);
+        float radius = length(center);
+        float angle = atan(center.y, center.x);
+        float rays = pow(max(0., cos((angle - time * .18) * 9.)), 6.);
+        lights += gold * (.34 + .14 * rays) * exp(-radius * 1.8);
+        lights += gold * .23 * glow(radius - (.42 + .022 * sin(time * 1.2)), .075);
+
+        float aspect = resolution.x / resolution.y;
+        for (int i = 0; i < 20; i++) {
+            float j = float(i);
+            float phase = fract(time / 12. + j * .618);
+            float drift = sin(time * .7 + j) * .08;
+            vec2 position = vec2((fract(j * .733) * 2. - 1.) * aspect + drift, 1.12 - phase * 2.24);
+            vec2 offset = p - position;
+            float spin = .008 + abs(cos(time * 1.6 + j)) * .011;
+            float edge = max(abs(offset.x + offset.y * .38) - spin, abs(offset.y) - .018);
+            float visibility = smoothstep(0., .13, phase) * (1. - smoothstep(.81, 1., phase));
+            vec3 paper = mix(gold, vec3(.98, .92, .72), step(.58, fract(j * .417)));
+            lights += paper * .72 * visibility * (1. - smoothstep(-.003, .005, edge));
+        }
     }
 
     float opacity = mix(1., clamp(.10 + max(lights.r, max(lights.g, lights.b)), .10, .94), camera);
@@ -121,8 +142,8 @@ export const FOUND_DURATION = 620;
 export const CLEAR_DURATION = 3600;
 export const CLEAR_RESULT_DELAY = 1030;
 
-type Mode = "search" | "gate" | "idle" | "found" | "clear";
-const modes: Record<Mode, number> = { search: 0, gate: 1, idle: 2, found: 3, clear: 4 };
+type Mode = "search" | "gate" | "idle" | "found" | "clear" | "clear-result";
+const modes: Record<Mode, number> = { search: 0, gate: 1, idle: 2, found: 3, clear: 4, "clear-result": 5 };
 
 function initScene(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false });
@@ -176,7 +197,7 @@ function initScene(canvas: HTMLCanvasElement) {
   return {
     draw(elapsed: number, view: Mode, showCamera: boolean, reduced: boolean) {
       const pixels = canvas.clientWidth * canvas.clientHeight;
-      const scale = view === "clear"
+      const scale = view === "clear" || view === "clear-result"
         ? Math.min(window.devicePixelRatio || 1, Math.sqrt(450000 / Math.max(1, pixels)))
         : Math.min(window.devicePixelRatio || 1, 1.5);
       const width = Math.max(1, Math.round(canvas.clientWidth * scale));
@@ -237,16 +258,20 @@ export function ExplorationStage({ mode, camera = false, animate = false, video,
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const start = performance.now();
     const duration = (mode === "found" ? FOUND_DURATION : mode === "clear" ? CLEAR_DURATION : 1500) / 1000;
-    const moving = !reduced && (animate || (mode === "search" && camera));
+    const ambient = mode === "clear-result";
+    const continuous = ambient || (mode === "search" && camera);
+    const moving = !reduced && (animate || continuous);
     let frame: number;
+    let lastDraw = -Infinity;
     const render = (now: number) => {
       const elapsed = moving ? (now - start) / 1000 : duration;
-      sceneRef.current?.draw(elapsed, mode, camera, reduced);
+      sceneRef.current?.draw(ambient ? elapsed % 120 : elapsed, mode, camera, reduced);
+      lastDraw = now;
       return elapsed;
     };
     const draw = (now: number) => {
-      const elapsed = render(now);
-      if (moving && (mode === "search" || elapsed < duration)) {
+      if (!ambient || now - lastDraw >= 40) render(now);
+      if (moving && (continuous || (now - start) / 1000 < duration)) {
         frame = requestAnimationFrame(draw);
       }
     };
@@ -260,7 +285,7 @@ export function ExplorationStage({ mode, camera = false, animate = false, video,
   }, [mode, camera, animate, available]);
 
   return (
-    <div className="room-stage">
+    <div className={"room-stage" + (mode === "clear-result" ? " room-stage-clear-result" : "")}>
       {video && <video ref={video} autoPlay playsInline muted aria-hidden="true" />}
       <canvas ref={canvas} aria-hidden="true" />
       {!available && mode === "search" && <div className="room-scan-frame" aria-hidden="true" />}

@@ -229,7 +229,7 @@ function Host({ id }: { id: string }) {
                   return (
                     <article className="room-preview" key={player.id}>
                       <h3>{player.name}</h3>
-                      <ExplorationStage mode={celebrating ? "clear" : stageMode(perspective.phase)} animate={opening || celebrating}>
+                      <ExplorationStage mode={celebrating ? "clear" : finished ? "clear-result" : stageMode(perspective.phase)} animate={opening || celebrating}>
                         {finished
                           ? <ClearResult total={room.total} intro={showingIntro} animate={cleared} />
                           : <Projection room={perspective} opening={opening} />}
@@ -360,7 +360,8 @@ function PlayerRoom({ id }: { id: string }) {
   const showCamera = camera.live || camera.opening || camera.needsPlayback;
   const message = error?.version === room?.version ? error?.message : undefined;
   const answering = room?.phase === "answering";
-  const stage = celebrating ? "clear" : opening && imageCheckpoint ? "found"
+  const stage = celebrating ? "clear" : finished ? "clear-result"
+    : opening && imageCheckpoint ? "found"
     : answering && imageCheckpoint ? "idle" : room ? stageMode(room.phase) : "idle";
 
   if (!session) return (

@@ -208,6 +208,10 @@ body {
     video { object-fit: contain; }
 }
 
+.room-stage.room-stage-clear-result {
+    background: radial-gradient(ellipse at 50% 44%, #65482f, #251c33 48%, #11172e 80%);
+}
+
 .room-stage-content {
     position: relative;
     width: 100%;
