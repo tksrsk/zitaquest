@@ -14,6 +14,7 @@ import QRCode from "qrcode.react";
 
 import { IQuestion } from "../../service/Question";
 import { IQuest } from "../../service/Quest";
+import { PatternCapture } from "./PatternCapture";
 import { preparePattern } from "../Room/imagePattern";
 
 interface Props {
@@ -27,11 +28,12 @@ interface Props {
 interface States {
   quest: IQuest;
   preparing: boolean;
+  capturing: boolean;
   imageError: string;
 }
 
 export class QuestDetailComponent extends React.Component<Props, States> {
-  state: States = { quest: this.props.quest, preparing: false, imageError: "" };
+  state: States = { quest: this.props.quest, preparing: false, capturing: false, imageError: "" };
 
   componentDidUpdate(previous: Props) {
     if (previous.quest !== this.props.quest) {
@@ -74,7 +76,7 @@ export class QuestDetailComponent extends React.Component<Props, States> {
   };
 
   render() {
-    const { quest, preparing, imageError } = this.state;
+    const { quest, preparing, capturing, imageError } = this.state;
     const { position, questions, busy, onRemove } = this.props;
     const question = questions[quest.question_id];
     const fieldId = "checkpoint-" + position;
@@ -119,10 +121,9 @@ export class QuestDetailComponent extends React.Component<Props, States> {
               <div>
                 <p>{quest.image_target ? "図柄を差し替える場合は、全体が入るように正面から撮ってください。" : "図柄を登録するまでは、探索用QRを使います。"}</p>
                 <div className="room-checkpoint-actions">
-                  <label className="room-link-button">
+                  <button type="button" disabled={busy || preparing} onClick={() => this.setState({ capturing: true, imageError: "" })}>
                     図柄を撮影
-                    <input type="file" accept="image/*" capture="environment" disabled={busy || preparing} onChange={this.registerImage} className="room-file-input" />
-                  </label>
+                  </button>
                   <label className="room-link-button room-secondary">
                     画像を選ぶ
                     <input type="file" accept="image/*" disabled={busy || preparing} onChange={this.registerImage} className="room-file-input" />
@@ -135,6 +136,12 @@ export class QuestDetailComponent extends React.Component<Props, States> {
             </div>
           </section>
         </div>
+        {capturing && (
+          <PatternCapture onClose={() => this.setState({ capturing: false })} onCapture={image => {
+            this.setImage(image);
+            this.setState({ capturing: false });
+          }} />
+        )}
         <div className="room-editor-card-footer">
           <Button type="button" className="room-delete-button" disabled={busy || preparing} onClick={onRemove}>削除</Button>
         </div>

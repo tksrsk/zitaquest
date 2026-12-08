@@ -11,6 +11,13 @@ const cornerPool: cv.Corner[] = [];
 const wordsPerDescriptor = 8;
 const minimumMatches = 12;
 
+interface Region {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export async function loadPatternImage(source: string | File): Promise<HTMLImageElement> {
   const image = new Image();
   const url = typeof source === "string" ? source : URL.createObjectURL(source);
@@ -29,13 +36,16 @@ function extract(
   width: number,
   height: number,
   maxSize: number,
+  describe = true,
+  region?: Region,
 ): Features {
   const scale = Math.min(1, maxSize / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
   context.canvas.width = w;
   context.canvas.height = h;
-  context.drawImage(source, 0, 0, w, h);
+  const { x, y, width: sourceWidth, height: sourceHeight } = region ?? { x: 0, y: 0, width, height };
+  context.drawImage(source, x, y, sourceWidth, sourceHeight, 0, 0, w, h);
   const pixels = context.getImageData(0, 0, w, h);
   const gray = new cv.matrix_t(w, h, cv.U8C1_t);
   cv.imgproc.grayscale(pixels.data, w, h, gray);
@@ -51,8 +61,10 @@ function extract(
     const cell = Math.floor(point.y * 5 / h) * 5 + Math.floor(point.x * 5 / w);
     if (cells[cell] >= 11) continue;
     cells[cell]++;
-    points.push({ ...point, angle: orientation(gray.data, w, point) });
+    points.push({ ...point, angle: describe ? orientation(gray.data, w, point) : 0 });
   }
+
+  if (!describe) return { width: w, height: h, points, descriptors: new Uint32Array(0) };
 
   const descriptors = new cv.matrix_t(32, Math.max(1, points.length), cv.U8C1_t);
   if (points.length) {
@@ -131,21 +143,95 @@ function match(reference: Features, frame: Features) {
 export async function preparePattern(file: File): Promise<string> {
   const image = await loadPatternImage(file);
   const context = document.createElement("canvas").getContext("2d")!;
-  const features = extract(context, image, image.naturalWidth, image.naturalHeight, 640);
+  const features = extract(context, image, image.naturalWidth, image.naturalHeight, 640, false);
   if (features.points.length < 30) {
     throw new Error("図柄の特徴が少なすぎます。模様全体を明るい場所で大きく撮ってください。");
   }
   return context.canvas.toDataURL("image/jpeg", 0.76);
 }
 
+export function assessPatternCapture(
+  context: CanvasRenderingContext2D,
+  video: HTMLVideoElement,
+  frame: HTMLElement,
+) {
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+
+  const view = video.getBoundingClientRect();
+  const region = frame.getBoundingClientRect();
+  if (!view.width || !view.height || !region.width || !region.height) return null;
+
+  // Translate the visible guide through the same centered cover crop as the preview.
+  const scale = Math.max(view.width / video.videoWidth, view.height / video.videoHeight);
+  const left = view.left + (view.width - video.videoWidth * scale) / 2;
+  const top = view.top + (view.height - video.videoHeight * scale) / 2;
+  const x = Math.max(0, (region.left - left) / scale);
+  const y = Math.max(0, (region.top - top) / scale);
+  const width = Math.min(region.width / scale, video.videoWidth - x);
+  const height = Math.min(region.height / scale, video.videoHeight - y);
+  if (width < 32 || height < 32) return null;
+
+  const resize = Math.min(1, 640 / Math.max(width, height));
+  const crop = document.createElement("canvas");
+  crop.width = Math.round(width * resize);
+  crop.height = Math.round(height * resize);
+  crop.getContext("2d")!.drawImage(video, x, y, width, height, 0, 0, crop.width, crop.height);
+
+  const features = extract(context, crop, crop.width, crop.height, 640, false);
+  if (features.points.length < 30) return "sparse";
+
+  const quadrants = [0, 0, 0, 0];
+  for (const point of features.points) {
+    quadrants[Number(point.x >= features.width / 2) + 2 * Number(point.y >= features.height / 2)]++;
+  }
+  const xs = features.points.map(point => point.x);
+  const ys = features.points.map(point => point.y);
+  if (quadrants.filter(count => count >= 4).length < 3
+    || Math.max(...xs) - Math.min(...xs) < features.width * .45
+    || Math.max(...ys) - Math.min(...ys) < features.height * .45) return "clustered";
+
+  return "ready";
+}
+
+function visibleVideoRegion(video: HTMLVideoElement): Region {
+  const width = video.clientWidth;
+  const height = video.clientHeight;
+  if (!width || !height) return { x: 0, y: 0, width: video.videoWidth, height: video.videoHeight };
+
+  // The full-screen player uses object-fit: cover to crop the camera image.
+  const scale = Math.max(width / video.videoWidth, height / video.videoHeight);
+  const visibleWidth = width / scale;
+  const visibleHeight = height / scale;
+  return {
+    x: Math.max(0, (video.videoWidth - visibleWidth) / 2),
+    y: Math.max(0, (video.videoHeight - visibleHeight) / 2),
+    width: visibleWidth,
+    height: visibleHeight,
+  };
+}
+
 export function createPatternDetector(image: HTMLImageElement) {
   const context = document.createElement("canvas").getContext("2d")!;
-  const references = [640, 480, 340, 240, 170]
+  const references = [640, 480, 340, 240, 170, 120]
     .map(size => extract(context, image, image.naturalWidth, image.naturalHeight, size))
     .filter(features => features.points.length >= minimumMatches);
 
-  return (source: CanvasImageSource, width: number, height: number) => {
-    const frame = extract(context, source, width, height, 480);
+  const matches = (source: CanvasImageSource, region: Region, size: number) => {
+    const frame = extract(context, source, region.width, region.height, size, true, region);
     return frame.points.length >= minimumMatches && references.some(reference => match(reference, frame));
+  };
+
+  return (source: CanvasImageSource, width: number, height: number) => {
+    const video = source instanceof HTMLVideoElement ? source : undefined;
+    const visible = video ? visibleVideoRegion(video) : { x: 0, y: 0, width, height };
+    const focus = {
+      x: visible.x + visible.width * .2,
+      y: visible.y + visible.height * (video ? .195 : .25),
+      width: visible.width * .6,
+      height: visible.height * .5,
+    };
+
+    // Keep details around the aiming guide at their original resolution when possible.
+    return matches(source, focus, 640) || matches(source, visible, 480);
   };
 }
