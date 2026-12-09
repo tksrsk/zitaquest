@@ -75,21 +75,24 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
         glow.addColorStop(1, "#4f279500");
         ellipse(monster.x, y, 91, 91, "#39235655");
         ellipse(monster.x, y, 91, 91, glow);
-        if (current.hp > 3) {
-          context.strokeStyle = "#ffd48a";
-          context.lineWidth = 2.5;
-          context.setLineDash([14, 5]);
-          context.lineDashOffset = -time / 48;
-          context.beginPath();
-          context.ellipse(monster.x, y, 69, 64, 0, 0, 2 * Math.PI);
-          context.stroke();
-          context.setLineDash([]);
-        }
         ellipse(monster.x, y, 50, 48, "#3d285c");
         ellipse(monster.x - 37, y + 8, 18, 20, "#5b3975");
         ellipse(monster.x + 37, y + 8, 18, 20, "#5b3975");
         ellipse(monster.x, y, 19, 17, current.target === null ? "#d6b5ff" : "#ff93a8");
         ellipse(monster.x, y, 6, 11, "#2b123d");
+        if (current.hp > 3) {
+          context.fillStyle = "#8acbff45";
+          context.strokeStyle = "#ffd48a";
+          context.lineWidth = 2.5;
+          context.beginPath();
+          context.moveTo(monster.x, y - 65);
+          context.lineTo(monster.x + 48, y - 45);
+          context.quadraticCurveTo(monster.x + 48, y + 38, monster.x, y + 67);
+          context.quadraticCurveTo(monster.x - 48, y + 38, monster.x - 48, y - 45);
+          context.closePath();
+          context.fill();
+          context.stroke();
+        }
       }
 
       if (visible && !reduced && now - impactAt < 420) {
