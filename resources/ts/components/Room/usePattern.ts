@@ -57,10 +57,8 @@ export function usePattern(id: string, token: string | undefined, checkpoint: nu
           }
           misses = 0;
           const projected = placeVideoAnchor(video, hit);
-          const previous = anchor.current;
-          const next = previous ? { x: previous.x * .3 + projected.x * .7, y: previous.y * .3 + projected.y * .7 } : projected;
-          anchor.current = next;
-          setPosition({ checkpoint, anchor: next });
+          anchor.current = projected;
+          setPosition({ checkpoint, anchor: projected });
           return true;
         } catch {
           if (!canceled) setState({ checkpoint, mode, failed: true });

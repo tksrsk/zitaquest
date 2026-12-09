@@ -172,9 +172,13 @@ class RoomController extends Controller
         $input = $request->validate([
             'checkpoint' => 'required|integer|min:0',
             'attempt' => 'required|integer|min:1',
-            'move' => 'required|in:shoot,retry',
+            'move' => 'required|in:shoot,retry,dodge',
             'aim' => 'required_if:move,shoot|numeric|between:-4,4',
             'shot' => 'required_if:move,shoot|string|max:40',
+            'deadline' => 'required_if:move,dodge|integer|min:1',
+            'angle' => 'required_if:move,dodge|numeric|between:-3.142,3.142',
+            'chargeMs' => 'nullable|integer|between:0,900',
+            'bearing' => 'nullable|numeric|between:-3.142,3.142',
         ]);
 
         return DB::transaction(function () use ($room, $player, $input) {
@@ -188,8 +192,11 @@ class RoomController extends Controller
             $battle = RoomBattle::tick($room->battle, $now);
             if ($input['move'] === 'retry' && $battle['status'] === 'lost') {
                 $battle = RoomBattle::start(array_keys($battle['players']), $now, $battle['attempt'] + 1);
+            } elseif ($input['move'] === 'dodge') {
+                $battle = RoomBattle::dodge($battle, (int) $player->id, (int) $input['deadline'], (float) $input['angle'], $now);
             } elseif ($input['move'] === 'shoot') {
-                $battle = RoomBattle::shoot($battle, (int) $player->id, (float) $input['aim'], $input['shot'], $now);
+                $battle = RoomBattle::shoot($battle, (int) $player->id, (float) $input['aim'], $input['shot'], $now,
+                    isset($input['bearing']) ? (float) $input['bearing'] : null, (int) ($input['chargeMs'] ?? 0));
             }
 
             $this->saveBattle($room, $battle);

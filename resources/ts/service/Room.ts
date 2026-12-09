@@ -5,8 +5,13 @@ export interface RoomBattle {
   hp: number;
   players: Record<number, number>;
   target: number | null;
+  nextAt: number;
+  chargeHits?: number;
+  chargeRequired?: number;
   actor: number | null;
-  event: "start" | "aim" | "hurt" | "miss" | "blocked" | "rescue" | "interrupt" | "hit";
+  shotBearing?: number | null;
+  dodgeSide?: number;
+  event: "start" | "aim" | "charge-hit" | "hurt" | "dodge" | "miss" | "blocked" | "rescue" | "interrupt" | "hit";
   status: "active" | "lost" | "won";
 }
 

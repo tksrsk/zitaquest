@@ -43,6 +43,9 @@ function loadMindImage() {
 export interface PatternAnchor {
   x: number;
   y: number;
+  size: number;
+  rotation: number[][];
+  bearing: number;
 }
 
 export function placeVideoAnchor(video: HTMLVideoElement, anchor: PatternAnchor): PatternAnchor {
@@ -50,6 +53,8 @@ export function placeVideoAnchor(video: HTMLVideoElement, anchor: PatternAnchor)
   const w = video.videoWidth * scale;
   const h = video.videoHeight * scale;
   return {
+    ...anchor,
+    size: anchor.size * w / video.clientWidth,
     x: .5 + (anchor.x - .5) * w / video.clientWidth,
     y: .5 + (anchor.y - .5) * h / video.clientHeight,
   };
@@ -97,11 +102,27 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
     const { modelViewTransform: pose } = await controller.match(featurePoints, 0);
     if (disposed || !pose) return null;
 
-    const [x, y, depth] = pose.map(row => row[0] * image.naturalWidth / 2 + row[1] * image.naturalHeight / 2 + row[3]);
+    const markerSize = Math.min(image.naturalWidth, image.naturalHeight);
+    const centerX = image.naturalWidth / 2;
+    const centerY = image.naturalHeight / 2 - markerSize * .28;
+    const [x, y, depth] = pose.map(row => row[0] * centerX + row[1] * centerY - row[2] * markerSize * .2 + row[3]);
     if (depth <= 0) return null;
     const focal = canvas.height / (2 * Math.tan(Math.PI / 8));
-    const center = { x: canvas.width / 2 + focal * x / depth, y: canvas.height / 2 + focal * y / depth };
-    return Number.isFinite(center.x) && Number.isFinite(center.y) ? center : null;
+    const rotation = pose.map(row => row.slice(0, 3));
+    // Project the direction to the camera onto the marker's horizontal plane.
+    // Three's local +Z points out of the printed face, opposite to MindAR's +Z.
+    const bearing = Math.atan2(
+      -(rotation[0][0] * x + rotation[1][0] * y + rotation[2][0] * depth),
+      rotation[0][2] * x + rotation[1][2] * y + rotation[2][2] * depth,
+    );
+    const center = {
+      x: canvas.width / 2 + focal * x / depth,
+      y: canvas.height / 2 + focal * y / depth,
+      size: focal * markerSize * 1.5 / depth,
+      rotation,
+      bearing,
+    };
+    return [center.x, center.y, center.size, center.bearing].every(Number.isFinite) ? center : null;
   }
 
   return {
@@ -118,7 +139,7 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
         const center = await patternCenter();
         const left = (canvas.width - w) / 2;
         const top = (canvas.height - h) / 2;
-        if (center) return { x: (center.x - left) / w, y: (center.y - top) / h };
+        if (center) return { ...center, x: (center.x - left) / w, y: (center.y - top) / h, size: center.size / w };
         if (disposed || !locateColor) return null;
 
         // Use the palette to position a second crop, then verify its original texture.
@@ -134,6 +155,8 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
         const cropped = await patternCenter();
         if (!cropped) return null;
         return {
+          ...cropped,
+          size: cropped.size * 2 * region.width / (canvas.width * w),
           x: (region.x - left + (cropped.x / canvas.width - .25) * 2 * region.width) / w,
           y: (region.y - top + (cropped.y / canvas.height - .25) * 2 * region.height) / h,
         };

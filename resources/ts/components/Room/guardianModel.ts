@@ -95,7 +95,13 @@ export function createGuardianModel(canvas: HTMLCanvasElement) {
     emissive: 0x279b9f, emissiveIntensity: 1.15, flatShading: true });
   const energy = new THREE.MeshBasicMaterial({ color: 0x96fff0, transparent: true, opacity: .72 });
   const guardian = new THREE.Group();
-  scene.add(guardian);
+  const anchor = new THREE.Group();
+  anchor.add(guardian);
+  scene.add(anchor);
+  const rotationMatrix = new THREE.Matrix4();
+  const orientation = new THREE.Quaternion();
+  const localFacing = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
 
   function piece(geometry: THREE.BufferGeometry, material: THREE.Material,
     position: [number, number, number], scale: [number, number, number] = [1, 1, 1], group = guardian) {
@@ -139,8 +145,8 @@ export function createGuardianModel(canvas: HTMLCanvasElement) {
   let attacking = false;
   let size = 0;
   return {
-    draw(time: number, shielded: boolean, charging: boolean) {
-      const pixels = Math.min(512, Math.round(Math.max(1, canvas.clientWidth) * (window.devicePixelRatio || 1)));
+    draw(time: number, shielded: boolean, charging: boolean, blend: number, rotation?: number[][], bearing?: number | null) {
+      const pixels = Math.min(512, Math.max(64, Math.ceil(canvas.clientWidth * (window.devicePixelRatio || 1) / 64) * 64));
       if (size !== pixels) {
         size = pixels;
         renderer.setSize(pixels, pixels, false);
@@ -155,7 +161,15 @@ export function createGuardianModel(canvas: HTMLCanvasElement) {
         shield.panel.color.setHex(attacking ? 0xff8b8d : 0x87caff);
         shield.seams.color.setHex(attacking ? 0xffb6ac : 0xb9ecff);
       }
-      guardian.rotation.set(-.08, .23 + Math.sin(time * .62) * .14, 0);
+      if (rotation) {
+        const [x, y, z] = rotation;
+        // Convert from camera coordinates (+Y down, +Z away) to Three coordinates.
+        rotationMatrix.set(x[0], -x[1], -x[2], 0, -y[0], y[1], y[2], 0, -z[0], z[1], z[2], 0, 0, 0, 0, 1);
+        orientation.setFromRotationMatrix(rotationMatrix).normalize();
+        orientation.multiply(localFacing.setFromAxisAngle(up, bearing ?? 0));
+        anchor.quaternion.slerp(orientation, blend);
+      }
+      guardian.rotation.set(-.08, rotation ? 0 : .23 + Math.sin(time * .62) * .14, 0);
       guardian.position.y = Math.sin(time * 1.35) * .09;
       shield.panel.opacity = .23 + .06 * Math.sin(time * 2.2);
       gemstone.rotation.y = time * .65;
