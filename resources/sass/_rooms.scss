@@ -364,12 +364,28 @@ body {
     #room-answer { margin: 0; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .room-result-entrance { animation: room-result-entrance .23s ease-out both; }
+.room-victory-reveal {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
 
-    @keyframes room-result-entrance {
-        from { opacity: 0; transform: translateY(9px); }
-        to { opacity: 1; transform: translateY(0); }
+@media (prefers-reduced-motion: no-preference) {
+    .room-victory-card .room-rune { animation: room-victory-card 1.8s ease-out both; }
+    .room-victory-answer { animation: room-victory-answer 1.8s ease-out both; }
+
+    @keyframes room-victory-card {
+        0%, 42% { opacity: 0; transform: scale(.78); }
+        62% { opacity: 1; transform: scale(1.025); box-shadow: 0 0 36px 8px #fbd185ab; }
+        100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes room-victory-answer {
+        0%, 73% { opacity: 0; }
+        100% { opacity: 1; }
     }
 }
 

@@ -67,11 +67,17 @@ class RoomController extends Controller
         $player = $host ? null : $this->player($request, $room);
         abort_unless($host || $player, 403);
 
-        if ($room->phase === 'battling' && $room->battle['status'] === 'active' && $this->battleTime() >= $room->battle['nextAt']) {
-            $room = DB::transaction(function () use ($room) {
+        $visibility = $player ? $request->query('ar') : null;
+        if ($room->phase === 'battling' && $room->battle['status'] === 'active') {
+            $room = DB::transaction(function () use ($room, $player, $visibility) {
                 $room = $this->lock($room);
                 if ($room->phase === 'battling') {
-                    $this->saveBattle($room, RoomBattle::tick($room->battle, $this->battleTime()));
+                    $now = $this->battleTime();
+                    $battle = $room->battle;
+                    if (in_array($visibility, ['0', '1'], true)) {
+                        $battle = RoomBattle::reportVisibility($battle, (int) $player->id, $visibility === '1', $now);
+                    }
+                    $this->saveBattle($room, RoomBattle::tick($battle, $now));
                 }
 
                 return $room;
@@ -213,11 +219,16 @@ class RoomController extends Controller
     {
         if ($battle === $room->battle) return;
 
+        $before = $room->battle;
+        $publicBattle = $battle;
+        unset($before['visibleAt'], $publicBattle['visibleAt']);
         $room->battle = $battle;
         if ($battle['status'] === 'won') {
             $room->phase = 'answering';
         }
-        $room->version++;
+        if ($before !== $publicBattle) {
+            $room->version++;
+        }
         $room->save();
     }
 
@@ -335,7 +346,7 @@ class RoomController extends Controller
         $showQuestion = $room->phase === 'answering';
         $battle = in_array($room->phase, ['battling', 'answering'], true) ? $room->battle : null;
         if ($battle !== null) {
-            unset($battle['shots'], $battle['turn']);
+            unset($battle['shots'], $battle['turn'], $battle['visibleAt']);
         }
 
         return [

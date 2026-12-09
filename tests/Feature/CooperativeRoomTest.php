@@ -168,14 +168,15 @@ class CooperativeRoomTest extends TestCase
             ->assertOk()->assertJsonPath('room.battle.event', 'blocked')->assertJsonPath('room.battle.hp', 5);
 
         $this->travelTo(now()->addSeconds(6));
-        $this->callRoom('GET', $base, $haru)->assertOk()->assertJsonPath('room.battle.event', 'aim');
-        for ($i = 0; $i < 10; $i++) {
-            $this->travelTo(now()->addMilliseconds(325));
+        $this->callRoom('GET', $base . '?ar=1', $haru)->assertOk()->assertJsonPath('room.battle.event', 'aim');
+        foreach ([900, 900, 900, 0] as $i => $chargeMs) {
+            $this->travelTo(now()->addMilliseconds(350));
+            $this->callRoom('GET', $base . '?ar=1', $haru)->assertOk();
             $token = $i % 2 === 0 ? $haru : $mio;
-            $result = $this->callRoom('POST', $base . '/battle', $token, array_replace($shot, ['shot' => 'charge-' . $i]))
-                ->assertOk()->assertJsonPath('room.battle.chargeHits', $i + 1)
+            $result = $this->callRoom('POST', $base . '/battle', $token, array_replace($shot, ['shot' => 'charge-' . $i, 'chargeMs' => $chargeMs]))
+                ->assertOk()->assertJsonPath('room.battle.chargeHits', min(10, ($i + 1) * 3))
                 ->assertJsonPath('room.battle.chargeRequired', 10);
-            if ($i < 9) {
+            if ($i < 3) {
                 $result->assertJsonPath('room.battle.event', 'charge-hit')->assertJsonPath('room.battle.hp', 5);
                 $this->assertNotNull($result->json('room.battle.target'));
             }
@@ -214,7 +215,7 @@ class CooperativeRoomTest extends TestCase
         $this->callRoom('POST', $base . '/battle', $player, $shot + ['shot' => 'first'])
             ->assertOk()->assertJsonPath('room.battle.hp', 5);
         $this->travelTo(now()->addSeconds(6));
-        $this->callRoom('GET', $base, $player)->assertOk()->assertJsonPath('room.battle.event', 'aim');
+        $this->callRoom('GET', $base . '?ar=1', $player)->assertOk()->assertJsonPath('room.battle.event', 'aim');
 
         $this->callRoom('POST', $base . '/battle', $player, $shot + ['shot' => 'invalid', 'chargeMs' => 901])
             ->assertUnprocessable();
@@ -247,19 +248,78 @@ class CooperativeRoomTest extends TestCase
             $this->callRoom('POST', $base . '/image-found', $token, ['checkpoint' => 0])->assertOk();
         }
         $this->travelTo(now()->addSeconds(4));
-        $room = $this->callRoom('GET', $base, $haru)->assertOk()->assertJsonPath('room.battle.event', 'aim')->json('room');
+        $room = $this->callRoom('GET', $base . '?ar=1', $haru)->assertOk()->assertJsonPath('room.battle.event', 'aim')->json('room');
+        $move = ['move' => 'dodge', 'checkpoint' => 0, 'attempt' => 1, 'angle' => .24, 'deadline' => $room['battle']['nextAt']];
+        $this->callRoom('POST', $base . '/battle', $haru, $move)->assertOk()->assertJsonPath('room.battle.event', 'aim');
+
+        $this->travelTo(now()->addMilliseconds(1500));
+        $room = $this->callRoom('GET', $base . '?ar=1', $haru)->assertOk()->assertJsonPath('room.battle.event', 'fire')->json('room');
         $deadline = $room['battle']['nextAt'];
-        $move = ['move' => 'dodge', 'checkpoint' => 0, 'attempt' => 1, 'angle' => .24, 'deadline' => $deadline];
-        $this->callRoom('POST', $base . '/battle', $mio, $move)->assertOk()->assertJsonPath('room.battle.event', 'aim');
+        $move['deadline'] = $deadline;
+        $this->callRoom('POST', $base . '/battle', $mio, $move)->assertOk()->assertJsonPath('room.battle.event', 'fire');
         $this->callRoom('POST', $base . '/battle', $haru, array_replace($move, ['angle' => .05]))
-            ->assertOk()->assertJsonPath('room.battle.event', 'aim');
+            ->assertOk()->assertJsonPath('room.battle.event', 'fire');
         $this->callRoom('POST', $base . '/battle', $haru, array_replace($move, ['deadline' => $deadline - 1]))
-            ->assertOk()->assertJsonPath('room.battle.event', 'aim');
+            ->assertOk()->assertJsonPath('room.battle.event', 'fire');
         $this->callRoom('POST', $base . '/battle', $haru, $move)->assertOk()
             ->assertJsonPath('room.battle.event', 'dodge')->assertJsonPath('room.battle.target', null)
             ->assertJsonPath('room.battle.players', $room['battle']['players']);
         $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.battle.event', 'dodge');
         $this->travelBack();
+    }
+
+    public function test_attacks_retarget_to_visible_players_and_pause_if_none_are_visible()
+    {
+        $battle = \App\Support\RoomBattle::start([1, 2], 1000);
+        $this->assertSame($battle, \App\Support\RoomBattle::tick($battle, 3300));
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 1, true, 3300);
+        $battle = \App\Support\RoomBattle::tick($battle, 3300);
+        $this->assertSame(1, $battle['target']);
+
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 2, true, 4000);
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 1, false, 4000);
+        $battle = \App\Support\RoomBattle::tick($battle, 4000);
+        $this->assertSame(2, $battle['target']);
+        $this->assertSame(4800, $battle['nextAt']);
+
+        $battle = \App\Support\RoomBattle::tick($battle, 7300);
+        $this->assertNull($battle['target']);
+        $this->assertSame([1 => 3, 2 => 3], $battle['players']);
+    }
+
+    public function test_a_fired_attack_hits_even_if_the_target_disappears()
+    {
+        $battle = \App\Support\RoomBattle::start([1, 2], 1000);
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 1, true, 3300);
+        $battle = \App\Support\RoomBattle::tick($battle, 3300);
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 1, true, 4800);
+        $battle = \App\Support\RoomBattle::tick($battle, 4800);
+        $this->assertTrue($battle['fired']);
+        $this->assertSame(3, $battle['players'][1]);
+
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 1, false, 4900);
+        $battle = \App\Support\RoomBattle::reportVisibility($battle, 2, true, 4900);
+        $battle = \App\Support\RoomBattle::tick($battle, 4900);
+        $this->assertSame(1, $battle['target']);
+        $battle = \App\Support\RoomBattle::tick($battle, 6000);
+        $this->assertSame('hurt', $battle['event']);
+        $this->assertSame([1 => 2, 2 => 3], $battle['players']);
+    }
+
+    public function test_broken_shield_regenerates_independently_of_health()
+    {
+        $battle = \App\Support\RoomBattle::start([1, 2], 1000);
+        $battle = \App\Support\RoomBattle::shoot($battle, 1, 0, 'full', 1000, null, 900);
+        $this->assertSame(0, $battle['shieldHp']);
+        $this->assertSame(0, \App\Support\RoomBattle::tick($battle, 8999)['shieldHp']);
+        $battle = \App\Support\RoomBattle::tick($battle, 9000);
+        $this->assertSame(3, $battle['shieldHp']);
+        $this->assertSame(3, $battle['hp']);
+
+        $battle = \App\Support\RoomBattle::shoot($battle, 1, 0, 'first', 9100);
+        $battle = \App\Support\RoomBattle::shoot($battle, 1, 0, 'blocked', 9500);
+        $this->assertSame('blocked', $battle['event']);
+        $this->assertSame(2, $battle['hp']);
     }
 
     public function test_quest_rejects_invalid_image_data()

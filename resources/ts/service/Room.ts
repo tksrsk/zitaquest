@@ -6,12 +6,14 @@ export interface RoomBattle {
   players: Record<number, number>;
   target: number | null;
   nextAt: number;
+  fired?: boolean;
   chargeHits?: number;
   chargeRequired?: number;
+  shieldHp?: number;
   actor: number | null;
   shotBearing?: number | null;
   dodgeSide?: number;
-  event: "start" | "aim" | "charge-hit" | "hurt" | "dodge" | "miss" | "blocked" | "rescue" | "interrupt" | "hit";
+  event: "start" | "idle" | "aim" | "fire" | "charge-hit" | "hurt" | "dodge" | "miss" | "blocked" | "rescue" | "interrupt" | "hit";
   status: "active" | "lost" | "won";
 }
 
@@ -57,8 +59,9 @@ export class RoomService extends HttpService {
     return data;
   }
 
-  async state(id: string, token: string) {
-    const { data } = await this.axios.get<RoomResponse>("/rooms/" + id, this.auth(token));
+  async state(id: string, token: string, visible?: boolean) {
+    const options = visible === undefined ? this.auth(token) : { ...this.auth(token), params: { ar: visible ? 1 : 0 } };
+    const { data } = await this.axios.get<RoomResponse>("/rooms/" + id, options);
     return data.room;
   }
 

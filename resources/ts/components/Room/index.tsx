@@ -3,6 +3,7 @@ import { Link, useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
 import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Room";
 import { Battle } from "./Battle";
+import { VictoryReveal, VICTORY_REVEAL_MS } from "./VictoryReveal";
 import { Shell } from "./Shell";
 import { CLEAR_DURATION, CLEAR_RESULT_DELAY, ExplorationStage, FOUND_DURATION } from "./ExplorationStage";
 import { loadPatternImage } from "./imagePattern";
@@ -151,7 +152,7 @@ function invitationUrl(path: string) {
 
 function Host({ id }: { id: string }) {
   const [session] = useState(() => readHostSession(id));
-  const { room, action, connection, reveal, cleared } = useRoom(id, session);
+  const { room, action, connection, reveal, victory, cleared } = useRoom(id, session);
   const finished = room?.phase === "finished";
   const { showingIntro } = useClearPresentation(finished, cleared);
   const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed));
@@ -263,7 +264,8 @@ export function RoomHost() {
 function PlayerRoom({ id }: { id: string }) {
   const key = sessionKey(id, "player");
   const [session, setSession] = useState<RoomSession | null>(() => readSession(key));
-  const { room, action, connection, reveal, cleared } = useRoom(id, session);
+  const { room, action, connection, reveal, victory, cleared, reportVisibility } = useRoom(id, session);
+  const victoryCard = useRef<HTMLDivElement>(null);
   const [name, setName] = useState("");
   const [answer, setAnswer] = useState("");
   const [hint, setHint] = useState(false);
@@ -330,6 +332,13 @@ function PlayerRoom({ id }: { id: string }) {
     };
   }, [battling, room?.phase, camera.live, camera.video, target?.locate]);
 
+  const battleAnchor = pattern.anchor;
+  const guardianVisible = Boolean(battling && !opening && camera.live && battleAnchor
+    && battleAnchor.x >= 0 && battleAnchor.x <= 1 && battleAnchor.y >= 0 && battleAnchor.y <= 1);
+  useEffect(() => {
+    reportVisibility(isImage && battling ? guardianVisible : undefined);
+  }, [isImage, battling, guardianVisible, reportVisibility]);
+
   const scanPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
@@ -389,8 +398,10 @@ function PlayerRoom({ id }: { id: string }) {
   const showCamera = camera.live || camera.opening || camera.needsPlayback;
   const message = error?.version === room?.version ? error?.message : undefined;
   const answering = room?.phase === "answering";
+  const showVictory = Boolean(answering && room && victory === room.completed);
+  const victoryOpening = useReveal(showVictory, VICTORY_REVEAL_MS);
   const stage = finished ? "clear"
-    : opening && imageCheckpoint ? "found"
+    : opening && imageCheckpoint && !showVictory ? "found"
     : answering && imageCheckpoint ? "idle" : room ? stageMode(room.phase) : "idle";
 
   if (!session) return (
@@ -469,6 +480,7 @@ function PlayerRoom({ id }: { id: string }) {
       {battling && room && !opening && <Battle key={room.completed + "-" + room.battle?.attempt}
         room={room} playerId={session.playerId} anchor={pattern.anchor} cameraLive={camera.live}
         disabled={busy || Boolean(connection)} onMove={payload => send("battle", payload)} />}
+      {victoryOpening && <VictoryReveal anchor={camera.live ? pattern.anchor : null} card={victoryCard} />}
       <div className="room-player-overlay">
         <Status connection={connection} />
         {!room && !connection && <p role="status">ルームに接続中…</p>}
@@ -479,8 +491,8 @@ function PlayerRoom({ id }: { id: string }) {
           </button>
         )}
         {room && !finished && !battling && (
-          <div className={answering && !opening && imageCheckpoint && reveal === room.completed ? "room-result-entrance" : undefined}>
-            <Projection room={room} opening={opening} />
+          <div ref={victoryCard} className={showVictory ? "room-victory-card" : undefined}>
+            <Projection room={room} opening={opening && !showVictory} />
           </div>
         )}
         {finished && room && <ClearResult total={room.total} intro={showingIntro} animate={cleared} />}
@@ -503,12 +515,12 @@ function PlayerRoom({ id }: { id: string }) {
             {camera.error && <p className="room-error" role="alert">{camera.error}</p>}
           </>
         )}
-        {answering && room && !opening && (
-          <form className="room-answer" onSubmit={event => { event.preventDefault(); if (room.canAnswer) send("answer", { answer }); }}>
+        {answering && room && (!opening || showVictory) && (
+          <form className={"room-answer" + (showVictory ? " room-victory-answer" : "")} onSubmit={event => { event.preventDefault(); if (!victoryOpening && room.canAnswer) send("answer", { answer }); }}>
             <label htmlFor="room-answer">こたえ</label>
             <div className="room-player-answer-fields">
-              <input id="room-answer" value={answer} onChange={event => setAnswer(event.target.value)} autoComplete="off" maxLength={255} required />
-              <button disabled={!room.canAnswer || busy || !answer.trim() || Boolean(connection)}>{busy ? "確認中…" : "こたえる"}</button>
+              <input id="room-answer" disabled={victoryOpening} value={answer} onChange={event => setAnswer(event.target.value)} autoComplete="off" maxLength={255} required />
+              <button disabled={victoryOpening || !room.canAnswer || busy || !answer.trim() || Boolean(connection)}>{busy ? "確認中…" : "こたえる"}</button>
             </div>
             {isImage && !room.canAnswer && (
               <p role="status">全員が見つけたら回答できます（{room.players.filter(member => member.found).length} / {room.players.length}人）。</p>

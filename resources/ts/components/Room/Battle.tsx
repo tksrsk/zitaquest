@@ -19,7 +19,7 @@ const height = 520;
 const chargeStepMs = 450;
 const maxChargeMs = chargeStepMs * 2;
 const minPull = 18;
-const enemyFlightMs = 720;
+const enemyFlightMs = 1200;
 const enemyShotMs = enemyFlightMs + 310;
 const launcher = { x: 200, y: 417 };
 
@@ -65,7 +65,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
   }, [battle.status, located]);
 
   useEffect(() => {
-    if (!onMove || battle.status !== "active" || battle.target !== playerId) {
+    if (!onMove || battle.status !== "active" || !battle.fired || battle.target !== playerId) {
       dodge.current = null;
       return;
     }
@@ -77,11 +77,11 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
     }
     const difference = anchor.bearing - previous.bearing;
     const angle = Math.atan2(Math.sin(difference), Math.cos(difference));
-    if (!disabled && !previous.sent && Math.abs(angle) >= .18) {
+    if (!disabled && !previous.sent && Math.abs(angle) >= .12) {
       previous.sent = true;
       onMove({ move: "dodge", checkpoint: room.completed, attempt: battle.attempt, deadline: battle.nextAt, angle });
     }
-  }, [onMove, battle.status, battle.target, battle.nextAt, battle.attempt, playerId, located, anchor, disabled, room.completed]);
+  }, [onMove, battle.status, battle.fired, battle.target, battle.nextAt, battle.attempt, playerId, located, anchor, disabled, room.completed]);
 
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
@@ -90,7 +90,11 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
     let lastVersion = state.current.version;
     let impactAt = -1000;
     let enemyShotAt = -Infinity;
-    let directHit = false;
+    let lastEnemyShotDeadline: number | undefined;
+    let impactDeadline: number | undefined;
+    let hurtAt = -Infinity;
+    let enemySource = { x: width / 2, y: height * .38 };
+    let targeted = false;
     let dodgeSide = 0;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let lastFrame = performance.now();
@@ -115,14 +119,23 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
       if (version !== lastVersion) {
         lastVersion = version;
         if (["hit", "rescue", "interrupt", "blocked", "charge-hit"].includes(current.event)) impactAt = now;
-        if (current.event === "hurt" || current.event === "dodge") {
-          enemyShotAt = now;
-          dodgeSide = current.event === "dodge" ? current.dodgeSide ?? 1 : 0;
-          directHit = playerId !== undefined && current.actor === playerId;
+        if (current.event === "hurt" && current.actor === playerId && current.nextAt !== impactDeadline) {
+          impactDeadline = current.nextAt;
+          hurtAt = now;
+        }
+        if (current.event === "dodge" && current.actor === playerId) {
+          dodgeSide = current.dodgeSide ?? 1;
         }
       }
       const time = reduced ? 0 : now;
       const y = monster.y + Math.sin(time / 460) * 5;
+      if (current.fired && current.nextAt !== lastEnemyShotDeadline) {
+        lastEnemyShotDeadline = current.nextAt;
+        enemyShotAt = now;
+        targeted = playerId !== undefined && current.target === playerId;
+        dodgeSide = 0;
+        enemySource = { x: monster.x, y };
+      }
       context.clearRect(0, 0, width, height);
       const ellipse = (x: number, cy: number, rx: number, ry: number, color: string | CanvasGradient) => {
         context.fillStyle = color;
@@ -160,7 +173,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
         ellipse(monster.x + 37, y + 8, 18, 20, "#5b3975");
         ellipse(monster.x, y, 19, 17, current.target === null ? "#d6b5ff" : "#ff93a8");
         ellipse(monster.x, y, 6, 11, "#2b123d");
-        if (current.hp > 3) {
+        if ((current.shieldHp ?? current.hp - 3) > 0) {
           context.fillStyle = "#8acbff45";
           context.strokeStyle = "#ffd48a";
           context.lineWidth = 2.5;
@@ -175,7 +188,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
         }
       }
 
-      if (visible && current.target !== null) {
+      if (visible && current.target !== null && !current.fired) {
         const radius = reduced ? 13 : 12 + 4 * Math.sin(now / 90);
         energyOrb(monster.x, y, radius * 2, true);
       }
@@ -192,19 +205,20 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
           context.ellipse(monster.x, y, burst, burst * .72, 0, 0, Math.PI * 2);
           context.stroke();
           context.globalAlpha = 1;
-          if (directHit && !reduced && progress < 1) {
-            const approach = progress * progress;
-            const radius = 15 + Math.hypot(width, height) * .7 * approach * approach;
-            const endX = width * (.5 - dodgeSide * 1.15);
-            const boltX = monster.x + (endX - monster.x) * approach;
-            const boltY = y + (height * .53 - y) * approach;
-            energyOrb(boltX, boltY, radius, true);
-          }
         }
-        if (directHit && !dodgeSide && (progress === 1 || reduced)) {
-          context.fillStyle = "rgba(255, 60, 104, " + .28 * (1 - enemyShot / enemyShotMs) + ")";
-          context.fillRect(0, 0, width, height);
+        if (targeted && !reduced && progress < 1 && now - hurtAt > 310) {
+          const approach = progress * progress;
+          const radius = 15 + Math.hypot(width, height) * .7 * approach * approach;
+          const endX = width * (.5 - dodgeSide * 1.15);
+          const boltX = enemySource.x + (endX - enemySource.x) * approach;
+          const boltY = enemySource.y + (height * .53 - enemySource.y) * approach;
+          energyOrb(boltX, boltY, radius, true);
         }
+      }
+      const sinceHit = now - hurtAt;
+      if (sinceHit < 310) {
+        context.fillStyle = "rgba(255, 60, 104, " + .28 * (1 - sinceHit / 310) + ")";
+        context.fillRect(0, 0, width, height);
       }
 
       if (visible && !reduced && now - impactAt < 420) {
@@ -290,7 +304,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
   return (
     <div className={"room-battle" + (target && target.id === playerId ? " room-battle-targeted" : "")}>
       {visible && !fallback && <Guardian element={guardianElement} rotation={located ? anchor?.rotation : undefined} bearing={shotBearing}
-        shield={battle.hp > 3} attacking={target !== undefined} onUnavailable={() => setFallback(true)} />}
+        shield={(battle.shieldHp ?? battle.hp - 3) > 0} attacking={target !== undefined && !battle.fired} onUnavailable={() => setFallback(true)} />}
       <canvas className="room-battle-controls" ref={canvas} width={width} height={height} tabIndex={onMove ? 0 : undefined}
         aria-label={onMove ? "光弾。下に引いてタメるか、Enterを押し続け、離して発射" : "守護者"}
         onKeyDown={event => {
@@ -345,20 +359,21 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
         </div>
       </div>
       <div className="room-battle-message" role="status">
-        {target && battle.status === "active" && battle.chargeRequired !== undefined && (
+        {target && !battle.fired && battle.status === "active" && battle.chargeRequired !== undefined && (
           <div>攻撃阻止 {battle.chargeHits ?? 0} / {battle.chargeRequired}</div>
         )}
         {battle.status === "lost" ? "守護者の攻撃を受けた！"
+          : battle.fired && target ? (target.id === playerId ? "いまだ！ スマホを横にずらして回避！" : target.name + " に光弾が飛んでいる！")
           : interactive && !located ? "見つけた図柄をカメラに映して、守護者を表示しよう。"
-          : target && solo ? "狙われている！ 図柄を映したままスマホを横にずらそう。"
-          : target ? (target.id === playerId ? "狙われている！ 図柄を映したままスマホを横にずらそう。" : target.name + " が狙われている！ 光弾で援護しよう。")
+          : target && solo ? "狙われている！ 発射に備えよう。"
+          : target ? (target.id === playerId ? "狙われている！ 発射に備えよう。" : target.name + " が狙われている！ 光弾で援護しよう。")
           : battle.event === "rescue" ? actor?.name + " が仲間を援護した！"
           : battle.event === "interrupt" ? "守護者の攻撃を止めた！"
           : battle.event === "dodge" ? (actor?.id === playerId ? "攻撃をかわした！" : actor?.name + " が攻撃をかわした！")
           : battle.event === "hurt" ? actor?.name + " が攻撃を受けた！"
           : battle.event === "blocked" ? "盾にはじかれた！ 別の仲間が撃とう。"
           : battle.event === "miss" ? "光弾が外れた！"
-          : battle.hp > 3 ? (solo ? "金色の盾に光弾を当てて壊そう。" : "金色の盾は交互に光弾を当てると壊れる。")
+          : (battle.shieldHp ?? battle.hp - 3) > 0 ? (solo ? "金色の盾に光弾を当てて壊そう。" : "金色の盾は交互に光弾を当てると壊れる。")
           : solo ? "盾が壊れた！ 守護者に光弾を当てよう。" : "盾が壊れた！ みんなで光弾を当てよう。"}
       </div>
       {battle.status === "lost" && onMove && <button className="room-battle-retry" type="button" onClick={() => move({ move: "retry" })} disabled={disabled}>もう一度</button>}

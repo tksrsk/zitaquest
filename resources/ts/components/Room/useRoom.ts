@@ -94,9 +94,17 @@ export function useRoom(roomId: string, session: RoomSession | null) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [connection, setConnection] = useState("");
   const [cleared, setCleared] = useState(false);
+  const [victory, setVictory] = useState<number | null>(null);
   const [reveal, setReveal] = useState<number | null>(null);
   const previous = useRef<RoomState | null>(null);
   const connected = useRef(false);
+  const visibility = useRef<boolean>();
+  const refresh = useRef<() => void>();
+  const reportVisibility = useCallback((visible: boolean | undefined) => {
+    if (visibility.current === visible) return;
+    visibility.current = visible;
+    refresh.current?.();
+  }, []);
 
   const apply = useCallback((next: RoomState) => {
     const current = previous.current;
@@ -105,6 +113,11 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     if (connected.current && current?.phase === "searching" && ["found", "battling", "answering"].includes(next.phase)
       && current.completed === next.completed) {
       setReveal(next.completed);
+    }
+
+    if (current && current.phase !== "answering" && next.phase === "answering"
+      && current.completed === next.completed && next.battle?.status === "won") {
+      setVictory(next.completed);
     }
 
     if (current && current.phase !== "finished" && next.phase === "finished") {
@@ -120,9 +133,12 @@ export function useRoom(roomId: string, session: RoomSession | null) {
 
     let stopped = false;
     let timer: number;
+    let polling = false;
+    let pending = false;
     const poll = async () => {
+      polling = true;
       try {
-        const next = await roomService.state(roomId, session.token);
+        const next = await roomService.state(roomId, session.token, document.hidden && visibility.current !== undefined ? false : visibility.current);
         if (stopped) return;
         apply(next);
         connected.current = true;
@@ -141,11 +157,28 @@ export function useRoom(roomId: string, session: RoomSession | null) {
         }
         setConnection("接続が切れました。再接続しています…");
       }
-      if (!stopped) timer = window.setTimeout(poll, 1000);
+      polling = false;
+      if (!stopped) {
+        const interval = previous.current?.phase === "battling" && visibility.current === true && !document.hidden ? 250 : 1000;
+        timer = window.setTimeout(poll, pending ? 0 : interval);
+        pending = false;
+      }
     };
 
+    const requestPoll = () => {
+      if (polling) {
+        pending = true;
+      } else {
+        window.clearTimeout(timer);
+        poll();
+      }
+    };
+    refresh.current = requestPoll;
+    document.addEventListener("visibilitychange", requestPoll);
     poll();
     return () => {
+      refresh.current = undefined;
+      document.removeEventListener("visibilitychange", requestPoll);
       stopped = true;
       connected.current = false;
       window.clearTimeout(timer);
@@ -167,5 +200,5 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     }
   };
 
-  return { room, connection, reveal, cleared, action };
+  return { room, connection, reveal, victory, cleared, action, reportVisibility };
 }
