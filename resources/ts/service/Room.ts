@@ -19,9 +19,10 @@ export interface RoomBattle {
 
 export interface RoomState {
   id: string;
-  phase: "waiting" | "searching" | "found" | "battling" | "answering" | "finished";
+  phase: "waiting" | "intro" | "searching" | "found" | "battling" | "answering" | "finished";
   version: number;
   completed: number;
+  intro: { durationMs: number; remainingMs: number } | null;
   total: number;
   mode: "qr" | "image";
   canAnswer: boolean;
@@ -42,7 +43,7 @@ interface RoomResponse {
   room: RoomState;
 }
 
-export type RoomAction = "start" | "find" | "image-found" | "battle" | "answer";
+export type RoomAction = "start" | "skip-intro" | "find" | "image-found" | "battle" | "answer";
 
 export class RoomService extends HttpService {
   async create() {

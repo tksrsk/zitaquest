@@ -159,7 +159,9 @@ export function useRoom(roomId: string, session: RoomSession | null) {
       }
       polling = false;
       if (!stopped) {
-        const interval = previous.current?.phase === "battling" && visibility.current === true && !document.hidden ? 250 : 1000;
+        const phase = previous.current?.phase;
+        const interval = phase === "intro" ? 400
+          : phase === "battling" && visibility.current === true && !document.hidden ? 250 : 1000;
         timer = window.setTimeout(poll, pending ? 0 : interval);
         pending = false;
       }

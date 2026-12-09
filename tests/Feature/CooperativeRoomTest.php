@@ -70,12 +70,20 @@ class CooperativeRoomTest extends TestCase
 
         $this->callRoom('GET', $base, $otherHost)->assertForbidden();
         $this->callRoom('POST', $base . '/start', $haru)->assertForbidden();
-        $start = $this->callRoom('POST', $base . '/start', $host['token'])
-            ->assertOk()->assertJsonPath('room.phase', 'searching')
-            ->assertJsonPath('room.place', '玄関')->assertJsonPath('room.question', null)
-            ->assertJsonCount(2, 'room.players')->json('room');
-
+        $intro = $this->callRoom('POST', $base . '/start', $host['token'])
+            ->assertOk()->assertJsonPath('room.phase', 'intro')->assertJsonPath('room.intro.durationMs', 18500)
+            ->assertJsonPath('room.place', null)->assertJsonCount(2, 'room.players')->json('room');
         $this->postJson($base . '/join', ['name' => 'アキ'])->assertStatus(409);
+        $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.phase', 'intro');
+        $this->callRoom('POST', $base . '/skip-intro', $otherHost)->assertForbidden();
+        $this->callRoom('POST', $base . '/find', $mio, ['version' => $intro['version'], 'code' => 'first'])->assertStatus(409);
+
+        $start = $this->callRoom('POST', $base . '/skip-intro', $haru)
+            ->assertOk()->assertJsonPath('room.phase', 'searching')->assertJsonPath('room.intro', null)
+            ->assertJsonPath('room.place', '玄関')->assertJsonPath('room.question', null)->json('room');
+        $this->callRoom('GET', $base, $host['token'])->assertOk()->assertJsonPath('room.phase', 'searching');
+        $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.phase', 'searching');
+        $this->callRoom('POST', $base . '/skip-intro', $mio)->assertOk()->assertJsonPath('room.version', $start['version']);
         $this->callRoom('POST', $base . '/find', $host['token'], ['version' => $start['version'], 'code' => 'first'])
             ->assertForbidden();
         $this->callRoom('POST', $base . '/find', $mio, ['version' => $start['version'], 'code' => 'second'])
@@ -134,8 +142,12 @@ class CooperativeRoomTest extends TestCase
         $mio = $this->postJson($base . '/join', ['name' => 'ミオ'])->assertCreated()->json('token');
         $checkpoint->update(['image_target' => null]);
 
-        $start = $this->callRoom('POST', $base . '/start', $host['token'])->assertOk()
-            ->assertJsonPath('room.mode', 'image')->json('room');
+        $this->callRoom('POST', $base . '/start', $host['token'])->assertOk()
+            ->assertJsonPath('room.phase', 'intro')->assertJsonPath('room.mode', 'image');
+        $this->travelTo(now()->addSeconds(19));
+        $start = $this->callRoom('GET', $base, $haru)->assertOk()
+            ->assertJsonPath('room.phase', 'searching')->assertJsonPath('room.intro', null)->json('room');
+        $this->travelBack();
         $this->getJson($base . '/image-target/0')->assertForbidden();
         $this->callRoom('GET', $base . '/image-target/0', $haru)->assertOk()->assertJsonPath('image', $image);
         $this->callRoom('POST', $base . '/find', $haru, ['version' => $start['version'], 'code' => 'existing-qr'])
@@ -208,6 +220,7 @@ class CooperativeRoomTest extends TestCase
         $base = '/api/rooms/' . $host['room']['id'];
         $player = $this->postJson($base . '/join', ['name' => 'ハル'])->assertCreated()->json('token');
         $this->callRoom('POST', $base . '/start', $host['token'])->assertOk();
+        $this->callRoom('POST', $base . '/skip-intro', $host['token'])->assertOk();
         $this->callRoom('POST', $base . '/image-found', $player, ['checkpoint' => 0])
             ->assertOk()->assertJsonPath('room.phase', 'battling')->assertJsonPath('room.question', null);
 
@@ -244,6 +257,7 @@ class CooperativeRoomTest extends TestCase
         $haru = $this->postJson($base . '/join', ['name' => 'ハル'])->assertCreated()->json('token');
         $mio = $this->postJson($base . '/join', ['name' => 'ミオ'])->assertCreated()->json('token');
         $this->callRoom('POST', $base . '/start', $host['token'])->assertOk();
+        $this->callRoom('POST', $base . '/skip-intro', $host['token'])->assertOk();
         foreach ([$haru, $mio] as $token) {
             $this->callRoom('POST', $base . '/image-found', $token, ['checkpoint' => 0])->assertOk();
         }

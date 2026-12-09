@@ -12,6 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 class RoomController extends Controller
 {
+    private const INTRO_DURATION_MS = 18500;
     public function store()
     {
         $checkpoints = Quest::query()
@@ -67,6 +68,14 @@ class RoomController extends Controller
         $player = $host ? null : $this->player($request, $room);
         abort_unless($host || $player, 403);
 
+        if ($room->phase === 'intro' && $room->intro_ends_at <= $this->battleTime()) {
+            $room = DB::transaction(function () use ($room) {
+                $room = $this->lock($room);
+                $this->finishIntro($room);
+                return $room;
+            });
+        }
+
         $visibility = $player ? $request->query('ar') : null;
         if ($room->phase === 'battling' && $room->battle['status'] === 'active') {
             $room = DB::transaction(function () use ($room, $player, $visibility) {
@@ -102,12 +111,38 @@ class RoomController extends Controller
                 throw ValidationException::withMessages(['room' => ['参加者がそろってから開始してください。']]);
             }
 
-            $room->phase = 'searching';
+            $room->phase = 'intro';
+            $room->intro_ends_at = $this->battleTime() + self::INTRO_DURATION_MS;
             $room->version++;
             $room->save();
 
             return ['room' => $this->snapshot($room)];
         });
+    }
+
+    public function skipIntro(Request $request, Room $room)
+    {
+        $host = $this->isHost($request, $room);
+        $player = $host ? null : $this->player($request, $room);
+        abort_unless($host || $player, 403);
+
+        return DB::transaction(function () use ($room, $player) {
+            $room = $this->lock($room);
+            $this->finishIntro($room);
+            return ['room' => $this->snapshot($room, $player->id ?? null)];
+        });
+    }
+
+    private function finishIntro(Room $room): void
+    {
+        if ($room->phase !== 'intro') {
+            return;
+        }
+
+        $room->phase = 'searching';
+        $room->intro_ends_at = null;
+        $room->version++;
+        $room->save();
     }
 
     public function destroy(Request $request, Room $room)
@@ -314,7 +349,7 @@ class RoomController extends Controller
 
     private function isImageRound(Room $room): bool
     {
-        return in_array($room->phase, ['searching', 'battling', 'answering'], true)
+        return in_array($room->phase, ['intro', 'searching', 'battling', 'answering'], true)
             && !empty($room->checkpoints[$room->checkpoint_index]['image_target']);
     }
 
@@ -356,8 +391,12 @@ class RoomController extends Controller
             'completed' => $room->checkpoint_index,
             'total' => count($room->checkpoints),
             'mode' => $image ? 'image' : 'qr',
+            'intro' => $room->phase === 'intro' ? [
+                'durationMs' => self::INTRO_DURATION_MS,
+                'remainingMs' => max(0, $room->intro_ends_at - $this->battleTime()),
+            ] : null,
             'canAnswer' => $room->phase === 'answering',
-            'place' => $room->phase === 'searching' || $image ? $checkpoint['place'] : null,
+            'place' => $room->phase !== 'intro' && ($room->phase === 'searching' || $image) ? $checkpoint['place'] : null,
             'question' => $showQuestion ? $checkpoint['question'] : null,
             'hint' => $showQuestion ? $checkpoint['hint'] : null,
             'finder' => $room->finder,

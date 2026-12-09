@@ -774,3 +774,32 @@ body {
     bottom: 14%;
     transform: translateX(-50%);
 }
+
+.room-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    background: #0c0c16;
+
+    iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+    }
+}
+
+.room-intro-actions {
+    position: absolute;
+    top: max(1rem, env(safe-area-inset-top));
+    right: max(1rem, env(safe-area-inset-right));
+    text-align: right;
+
+    button, p {
+        padding: .55rem .8rem;
+        border: 1px solid #deae64;
+        border-radius: .35rem;
+        background: #271e23;
+        color: #ffebc4;
+    }
+}

@@ -3,6 +3,7 @@ import { Link, useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
 import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Room";
 import { Battle } from "./Battle";
+import { RoomIntro } from "./RoomIntro";
 import { VictoryReveal, VICTORY_REVEAL_MS } from "./VictoryReveal";
 import { Shell } from "./Shell";
 import { CLEAR_DURATION, CLEAR_RESULT_DELAY, ExplorationStage, FOUND_DURATION } from "./ExplorationStage";
@@ -164,11 +165,11 @@ function Host({ id }: { id: string }) {
   const [deleting, setDeleting] = useState(false);
   const history = useHistory();
 
-  const start = async () => {
+  const send = async (kind: "start" | "skip-intro") => {
     setError("");
     setBusy(true);
     try {
-      await action("start");
+      await action(kind);
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -193,6 +194,10 @@ function Host({ id }: { id: string }) {
     history.replace("/rooms");
   };
 
+  if (room?.phase === "intro" && room.intro) {
+    return <RoomIntro timing={room.intro} busy={busy} error={error || connection} onSkip={() => send("skip-intro")} />;
+  }
+
   return (
     <Shell section="ルーム管理">
       <h1>探検ルーム</h1>
@@ -215,7 +220,7 @@ function Host({ id }: { id: string }) {
             )}
             <div className="room-host-actions">
               {room.phase === "waiting" && (
-                <button type="button" onClick={start} disabled={busy || deleting || !room.players.length || Boolean(connection)}>
+                <button type="button" onClick={() => send("start")} disabled={busy || deleting || !room.players.length || Boolean(connection)}>
                   {busy ? "開始中…" : "ぼうけんを始める"}
                 </button>
               )}
@@ -418,6 +423,10 @@ function PlayerRoom({ id }: { id: string }) {
       </section>
     </Shell>
   );
+
+  if (room?.phase === "intro" && room.intro) {
+    return <RoomIntro timing={room.intro} busy={busy} error={message || connection} onSkip={() => send("skip-intro", {})} />;
+  }
 
   return (
     <main className="room-shell room-player-view" aria-label="プレイヤーの探索画面">

@@ -31,6 +31,7 @@ Route::prefix('rooms')->group(function () {
     Route::delete('{room}', [App\Http\Controllers\RoomController::class, 'destroy']);
     Route::post('{room}/join', [App\Http\Controllers\RoomController::class, 'join']);
     Route::post('{room}/start', [App\Http\Controllers\RoomController::class, 'start']);
+    Route::post('{room}/skip-intro', [App\Http\Controllers\RoomController::class, 'skipIntro']);
     Route::get('{room}/image-target/{checkpoint}', [App\Http\Controllers\RoomController::class, 'imageTarget'])
         ->whereNumber('checkpoint');
     Route::post('{room}/image-found', [App\Http\Controllers\RoomController::class, 'imageFound']);

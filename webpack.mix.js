@@ -12,6 +12,7 @@ const mix = require('laravel-mix');
  */
 
 mix.ts('resources/ts/index.tsx', 'public/js')
+    .ts('resources/ts/roomOpening.ts', 'public/js')
     .sass('resources/sass/app.scss', 'public/css')
     .webpackConfig({ output: { chunkFilename: 'js/[name].[contenthash:8].js' } })
     .version();

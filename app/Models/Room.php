@@ -19,6 +19,7 @@ class Room extends Model
     protected $casts = [
         'checkpoints' => 'array',
         'battle' => 'array',
+        'intro_ends_at' => 'integer',
         'checkpoint_index' => 'integer',
         'version' => 'integer',
     ];

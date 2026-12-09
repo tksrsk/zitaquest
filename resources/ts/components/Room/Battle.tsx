@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { drawEnergyOrb } from "./energyOrb";
 import { Guardian } from "./Guardian";
 import { PatternAnchor } from "./mindPattern";
 import { RoomState } from "../../service/Room";
@@ -144,23 +145,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
         context.fill();
       };
 
-      const energyOrb = (x: number, cy: number, radius: number, hostile: boolean) => {
-        const glow = context.createRadialGradient(x, cy, 0, x, cy, radius);
-        glow.addColorStop(0, hostile ? "#fff5d4" : "#f0fffe");
-        glow.addColorStop(.23, hostile ? "#ffd18d" : "#a2fff0");
-        glow.addColorStop(.49, hostile ? "#fa426e" : "#22cdeb");
-        glow.addColorStop(.77, hostile ? "#a61e6777" : "#2048de77");
-        glow.addColorStop(1, hostile ? "#8b125700" : "#174cd100");
-        ellipse(x, cy, radius, radius, glow);
-        context.strokeStyle = hostile ? "#ffd3a4a0" : "#c6fff8aa";
-        context.lineWidth = Math.max(1, radius * .035);
-        for (let ring = 0; ring < 3; ring++) {
-          const rotation = time / (hostile ? 100 : 190) + ring * Math.PI / 3;
-          context.beginPath();
-          context.ellipse(x, cy, radius * .7, radius * .34, rotation, ring, ring + Math.PI * 1.16);
-          context.stroke();
-        }
-      };
+
 
       if (visible && fallback && current.hp > 0) {
         const glow = context.createRadialGradient(monster.x, y, 12, monster.x, y, 91);
@@ -190,7 +175,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
 
       if (visible && current.target !== null && !current.fired) {
         const radius = reduced ? 13 : 12 + 4 * Math.sin(now / 90);
-        energyOrb(monster.x, y, radius * 2, true);
+        drawEnergyOrb(context, time, monster.x, y, radius * 2, true);
       }
 
       const enemyShot = now - enemyShotAt;
@@ -212,7 +197,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
           const endX = width * (.5 - dodgeSide * 1.15);
           const boltX = enemySource.x + (endX - enemySource.x) * approach;
           const boltY = enemySource.y + (height * .53 - enemySource.y) * approach;
-          energyOrb(boltX, boltY, radius, true);
+          drawEnergyOrb(context, time, boltX, boltY, radius, true);
         }
       }
       const sinceHit = now - hurtAt;
@@ -247,7 +232,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
           for (let j = 1; j <= 8; j++) ellipse(launcher.x + aim * j * 23, launcher.y + Math.sign(monster.y - launcher.y) * j * 23, 2, 2, "#c2fff2");
         }
         const charge = chargeStarted.current === null ? 0 : Math.min(1, (now - chargeStarted.current) / maxChargeMs);
-        energyOrb(point.x, point.y, 22 + charge * 14, false);
+        drawEnergyOrb(context, time, point.x, point.y, 22 + charge * 14, false);
         if (charge > 0) {
           context.lineWidth = 3;
           context.strokeStyle = charge === 1 ? "#fff2ad" : "#a2fff0";
@@ -268,7 +253,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
             for (let i = 5; i >= 0; i--) {
               const trail = Math.max(0, progress - i * .048);
               context.globalAlpha = 1 - i / 6;
-              energyOrb(launcher.x + shot.aim * shot.flight * trail, launcher.y + shot.vertical * trail, (21 - i * 2 + (shot.power - 1) * 7) * (1 - .42 * trail), false);
+              drawEnergyOrb(context, time, launcher.x + shot.aim * shot.flight * trail, launcher.y + shot.vertical * trail, (21 - i * 2 + (shot.power - 1) * 7) * (1 - .42 * trail), false);
             }
             context.globalAlpha = 1;
           }

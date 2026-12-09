@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c0c16">
+<title>ジタクエストの探索開始</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font-family: system-ui, "Hiragino Kaku Gothic ProN", sans-serif;
+    color: #fff4de;
+    background: #0c0c16;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100svh; }
+  .film {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    min-height: 100svh;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 45%, #261d32, #0c0c16 70%);
+  }
+  .landscape, .still {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .still {
+    z-index: -2;
+    object-fit: contain;
+    padding: clamp(2rem, 12vh, 8rem) 12vw;
+    opacity: .72;
+  }
+  .landscape { z-index: -1; opacity: 0; }
+  .film[data-webgl="ready"] .landscape { opacity: 1; }
+  .film[data-webgl="ready"] .still { visibility: hidden; }
+  .frame {
+    position: absolute;
+    inset: clamp(.6rem, 2.2vw, 1.7rem);
+    z-index: -1;
+    border: 1px solid #f3c58030;
+    pointer-events: none;
+  }
+  .frame::before, .frame::after {
+    position: absolute;
+    content: "";
+    width: 1.2rem;
+    height: 1.2rem;
+    border: 1px solid #dfb978;
+  }
+  .frame::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
+  .frame::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; }
+  .encounter {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .guardian, .riddle {
+    position: absolute;
+    top: 43%;
+    left: 50%;
+    width: min(108vw, 76vh, 44rem);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    opacity: 0;
+  }
+  .projectiles {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .title {
+    position: absolute;
+    top: 19%;
+    left: 50%;
+    z-index: 0;
+    margin: 0;
+    width: min(88%, 52rem);
+    text-align: center;
+    opacity: var(--title-opacity, 0);
+    transform: translate(-50%, var(--title-offset, 12px));
+    filter: drop-shadow(0 0 38px #eeb25460);
+    pointer-events: none;
+  }
+  .title strong {
+    display: block;
+    color: #fff0b5;
+    font-family: Georgia, "Hiragino Mincho ProN", "Yu Mincho", serif;
+    font-size: clamp(2.4rem, 10vw, 6.4rem);
+    line-height: 1.08;
+    letter-spacing: .15em;
+    text-indent: .15em;
+    text-shadow: 0 0 .25em #ffb85185, 0 .065em .18em #17101b;
+  }
+  .title::before, .title::after {
+    display: block;
+    content: "";
+    height: 1px;
+    width: min(84%, 28rem);
+    margin: .9rem auto;
+    background: linear-gradient(90deg, transparent, #f6c882, transparent);
+  }
+  footer {
+    grid-row: 2;
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    gap: clamp(.5rem, 2vh, 1.25rem);
+    padding: 0 clamp(1.25rem, 5vw, 4rem) max(1.8rem, calc(env(safe-area-inset-bottom) + 1.15rem));
+    background: linear-gradient(transparent, #0b0a14de 62%, #0b0a14);
+  }
+  #narration {
+    display: grid;
+    place-items: center;
+    width: min(100%, 54rem);
+    min-height: 5.25em;
+    padding: .6rem 0;
+    margin: 0;
+    text-align: center;
+    font-family: Georgia, "Hiragino Mincho ProN", "Yu Mincho", serif;
+    font-size: clamp(1rem, 2.65vw, 1.65rem);
+    font-weight: 600;
+    line-height: 1.6;
+    letter-spacing: .1em;
+    text-wrap: balance;
+    text-shadow: 0 2px 12px #000, 0 0 24px #000;
+  }
+  [data-embedded] .controls { display: none; }
+  .controls { display: flex; align-items: center; gap: 1rem; width: min(100%, 35rem); }
+  button {
+    min-height: 2.8rem;
+    padding: .5rem 1rem;
+    border: 1px solid #deae64;
+    border-radius: .32rem;
+    background: #271e23;
+    color: #ffebc4;
+    font: 600 .875rem system-ui, sans-serif;
+    cursor: pointer;
+  }
+  button:hover { background: #473125; }
+  :focus-visible { outline: 2px solid #7ee8ed; outline-offset: 4px; }
+  input[type="range"] { min-width: 0; flex: 1; accent-color: #ebbc73; cursor: pointer; }
+  #clock { min-width: 5ch; text-align: right; font: .82rem ui-monospace, monospace; color: #e5d2b2; }
+  @media (max-height: 480px) {
+    #narration { min-height: 3.7em; padding: .2rem 0; }
+    footer { gap: .3rem; }
+    .title { top: 12%; width: min(68%, 34rem); }
+    .title strong { font-size: clamp(2rem, 8vh, 4rem); }
+  }
+</style>
+</head>
+<body>
+<main class="film" aria-label="ルームのゲーム開始演出">
+  <img class="still" src="/images/zitaquest-treasure-map.webp" alt="">
+  <canvas class="landscape" aria-hidden="true"></canvas>
+  <div class="encounter" aria-hidden="true">
+    <canvas class="guardian"></canvas>
+    <canvas class="riddle"></canvas>
+    <canvas class="projectiles"></canvas>
+  </div>
+  <div class="frame" aria-hidden="true"></div>
+  <h1 class="title"><strong>探索開始</strong></h1>
+  <footer>
+    <p id="narration" aria-live="polite"></p>
+    <div class="controls">
+      <button id="play" type="button">再生する</button>
+      <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="再生位置">
+      <span id="clock" aria-hidden="true">0:00</span>
+    </div>
+  </footer>
+</main>
+
+<!-- 字幕と各場面の秒数はここを編集します。上映順はこの並び順です。 -->
+<template id="timeline">
+  <p data-scene="map" data-seconds="3.5">この家には、隠された宝物が眠っているという。</p>
+  <p data-scene="map" data-seconds="4.5">しかし、宝物にたどり着くためには、多くの困難が待ち受ける。</p>
+  <p data-scene="light" data-beat="hints" data-seconds="2.0">与えられたヒントを頼りに、</p>
+  <p data-scene="light" data-beat="enemy" data-seconds="3.4">立ちはだかる敵を退け、</p>
+  <p data-scene="light" data-beat="riddle" data-seconds="2.3">隠された謎を解き明かし、</p>
+  <p data-scene="start" data-seconds="2.8">宝物を見つけ出せ。</p>
+</template>
+
+<script id="vertex" type="x-shader/x-vertex">
+  attribute vec2 position;
+  void main() { gl_Position = vec4(position, 0.0, 1.0); }
+</script>
+
+<script id="fragment" type="x-shader/x-fragment">
+  precision mediump float;
+  uniform vec2 resolution;
+  uniform sampler2D mapImage;
+  uniform sampler2D chestImage;
+  uniform float chestAspect;
+  uniform float time;
+  uniform float scene;
+  uniform float progress;
+  uniform float beat;
+  uniform float beatProgress;
+  uniform float reduced;
+
+  float beam(float distance, float width) {
+    return exp(-abs(distance) / width);
+  }
+
+  float mapMark(vec2 p, vec2 center, float delay) {
+    vec2 q = abs(p - center);
+    float reveal = smoothstep(delay, delay + .22, beatProgress);
+    float diamond = beam(q.x + q.y - .027, .003);
+    float core = beam(length(q), .011);
+    float halo = beam(length(q) - .042 - .007 * sin(time * 4.0), .005);
+    return (diamond + core * .87 + halo * .38) * reveal;
+  }
+
+  void main() {
+    float aspect = resolution.x / resolution.y;
+    vec2 screen = gl_FragCoord.xy / resolution;
+    vec2 p = (screen - vec2(.5, .57)) * vec2(aspect, 1.0);
+    vec3 gold = vec3(1.0, .63, .22);
+    vec3 cyan = vec3(.36, .79, .91);
+    vec3 color = mix(vec3(.032, .024, .057), vec3(.16, .088, .145), exp(-length(p) * 3.2));
+    float motion = 1.0 - reduced;
+    float mapSize = min(aspect * .91, .83);
+    float zoom = scene == 1.0 ? 1.0 + .15 * progress : 1.0;
+    float angle = motion * (-.11 + .035 * sin(time * .5));
+    mat2 rotate = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    vec2 uv = rotate * p / (mapSize * zoom);
+    uv.x /= 1.0 + uv.y * .38 * motion;
+    uv.y *= -1.05;
+    uv += .5;
+
+    if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
+      vec4 parchment = texture2D(mapImage, uv);
+      float appearance = scene == 0.0 ? smoothstep(.02, .84, progress) : 1.0;
+      float titleFade = scene == 2.0 ? 1.0 - .93 * smoothstep(.02, .55, progress) : 1.0;
+      vec2 lamp = mix(vec2(.27, .79), vec2(.49, .46), scene == 0.0 ? progress * .36 : 1.0);
+      float light = exp(-length((uv - lamp) * vec2(.86, 1.0)) * 3.4);
+      vec3 paperColor = parchment.rgb * (.47 + .85 * light);
+      paperColor += gold * .19 * light;
+      color = mix(color, paperColor, parchment.a * appearance * titleFade);
+    }
+
+    vec2 treasure = vec2(.731, .351);
+    if (beat == 3.0) {
+      float marks = mapMark(uv, vec2(.29, .36), .05)
+                  + mapMark(uv, vec2(.44, .68), .25)
+                  + mapMark(uv, vec2(.69, .65), .45);
+      color += mix(cyan, gold, .32) * marks * .84;
+    }
+
+    float pulse = sin(beatProgress * 3.14159);
+    if (beat == 1.0) {
+      float danger = beam(length(p * vec2(.85, 1.0)) - (.15 + beatProgress * .34), .025);
+      color *= 1.0 - .35 * pulse;
+      color += vec3(.9, .09, .24) * danger * .55 * pulse;
+    } else if (beat == 2.0) {
+      vec2 rune = abs(p);
+      float diamond = beam(rune.x + rune.y - (.09 + beatProgress * .15), .009);
+      color += cyan * diamond * pulse * .65;
+    }
+
+    if (scene == 2.0) {
+      vec2 mapTreasure = treasure - .5;
+      mapTreasure.y /= -1.05;
+      mapTreasure.x *= 1.0 + mapTreasure.y * .38 * motion;
+      mat2 inverseRotate = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+      vec2 center = mix(inverseRotate * mapTreasure * mapSize, vec2(0.0, -.08),
+                        reduced > .5 ? 1.0 : smoothstep(.01, .55, progress));
+      vec2 relative = p - center;
+      float distance = length(relative);
+      float opening = smoothstep(.10, .55, progress);
+      float enlargement = mix(1.0, 2.55, opening);
+      vec2 chestUV = vec2(.5) + relative * vec2(1.0, -chestAspect) / (mapSize * enlargement * .20);
+      float glow = exp(-distance * 6.2);
+      float ring = beam(distance - progress * .63, .013) * sin(min(1.0, progress * 1.9) * 3.14159);
+      color += gold * (glow * opening * .68 + ring * .5);
+      color += cyan * .13 * beam(relative.y, .012) * exp(-abs(relative.x) * 4.5) * opening;
+      if (all(greaterThanEqual(chestUV, vec2(0.0))) && all(lessThanEqual(chestUV, vec2(1.0)))) {
+        vec4 chest = texture2D(chestImage, chestUV);
+        float coverage = smoothstep(.12, .88, chest.a);
+        color = mix(color, chest.rgb * (1.02 + opening * .12), coverage * smoothstep(0.0, .13, progress));
+      }
+    }
+
+    for (int i = 0; i < 26; i++) {
+      float index = float(i);
+      float phase = fract(index * .618);
+      vec2 spark = vec2(fract(index * .379) - .5, fract(index * .793) - .5);
+      spark.y += .03 * sin(time * .65 * motion + index);
+      spark.x *= aspect;
+      float life = .35 + .65 * pow(.5 + .5 * sin(time * 1.5 * motion + index * 4.2), 2.0);
+      color += mix(gold, cyan, step(.72, phase)) * beam(length(p - spark), .0025 + phase * .002) * life * .55;
+    }
+
+    float vignette = 1.0 - smoothstep(.2, .77, length((screen - .5) * vec2(.9, 1.0)));
+    color *= .48 + .52 * vignette;
+    gl_FragColor = vec4(color, 1.0);
+  }
+</script>
+
+<script>
+  const film = document.querySelector(".film");
+  const canvas = document.querySelector(".landscape");
+  const still = document.querySelector(".still");
+  const chest = new Image();
+  chest.src = "/images/zitaquest-opening-chest.png?v=3";
+  const narration = document.querySelector("#narration");
+  const play = document.querySelector("#play");
+  const seek = document.querySelector("#seek");
+  const clock = document.querySelector("#clock");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const scenes = ["map", "light", "start"];
+  const beats = ["", "enemy", "riddle", "hints"];
+  let duration = 0;
+  const cues = Array.from(document.querySelector("#timeline").content.children, cue => {
+    const start = duration;
+    duration += Number(cue.dataset.seconds);
+    return {
+      start, end: duration, scene: scenes.indexOf(cue.dataset.scene),
+      beat: Math.max(0, beats.indexOf(cue.dataset.beat)), text: cue.textContent.trim(),
+    };
+  });
+  const sceneRanges = new Map();
+  for (const cue of cues) {
+    const range = sceneRanges.get(cue.scene);
+    sceneRanges.set(cue.scene, { start: range ? range.start : cue.start, end: cue.end });
+  }
+  seek.max = duration;
+
+  function createRenderer() {
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
+    if (!gl) return null;
+    function shader(type, sourceId) {
+      const compiled = gl.createShader(type);
+      gl.shaderSource(compiled, document.getElementById(sourceId).textContent);
+      gl.compileShader(compiled);
+      if (!gl.getShaderParameter(compiled, gl.COMPILE_STATUS)) {
+        throw new Error(gl.getShaderInfoLog(compiled));
+      }
+      return compiled;
+    }
+
+    const program = gl.createProgram();
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, "vertex"));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, "fragment"));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+
+    const geometry = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, geometry);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const position = gl.getAttribLocation(program, "position");
+    gl.enableVertexAttribArray(position);
+    gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+    function loadTexture(unit, name, source) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.uniform1i(gl.getUniformLocation(program, name), unit);
+    }
+    loadTexture(0, "mapImage", still);
+    // The source illustration includes ambient light outside the chest. Trace
+    // the silhouette in texture space so only the prop enters the composition.
+    const chestTexture = document.createElement("canvas");
+    chestTexture.width = chest.naturalWidth;
+    chestTexture.height = chest.naturalHeight;
+    const cutout = chestTexture.getContext("2d");
+    const outline = new Path2D(
+      "M 74 833 L 73 478 C 69 388 91 278 151 221 C 184 188 230 176 273 170 " +
+      "C 281 165 292 165 309 167 L 1186 102 C 1277 86 1344 116 1394 197 " +
+      "C 1435 264 1452 360 1454 439 L 1459 441 L 1460 469 L 1456 474 " +
+      "L 1458 786 L 1460 791 L 1460 824 L 432 930 Z"
+    );
+    cutout.clip(outline);
+    cutout.drawImage(chest, 0, 0);
+    loadTexture(1, "chestImage", chestTexture);
+    gl.uniform1f(gl.getUniformLocation(program, "chestAspect"), chest.naturalWidth / chest.naturalHeight);
+
+    const uniforms = Object.fromEntries(["resolution", "scene", "time", "progress", "beat", "beatProgress", "reduced"].map(name => [
+      name, gl.getUniformLocation(program, name),
+    ]));
+    return (time, scene, progress, beat, beatProgress) => {
+      const ratio = Math.min(devicePixelRatio || 1, 1.25, 1400 / Math.max(canvas.clientWidth, canvas.clientHeight));
+      const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(uniforms.resolution, width, height);
+      gl.uniform1f(uniforms.time, time);
+      gl.uniform1f(uniforms.scene, scene);
+      gl.uniform1f(uniforms.progress, progress);
+      gl.uniform1f(uniforms.beat, beat);
+      gl.uniform1f(uniforms.beatProgress, beatProgress);
+      gl.uniform1f(uniforms.reduced, motion.matches ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+  }
+
+  let render = null;
+  let position = 0;
+  let hasStarted = false;
+  let playing = false;
+  let startedAt;
+  let frame;
+  let currentCue;
+  const clamp = value => Math.max(0, Math.min(1, value));
+
+  function draw() {
+    const cue = cues.find(item => position < item.end) || cues[cues.length - 1];
+    const range = sceneRanges.get(cue.scene);
+    const progress = clamp((position - range.start) / (range.end - range.start));
+    const beatProgress = clamp((position - cue.start) / (cue.end - cue.start));
+    const title = cue.scene === 2 ? clamp((progress - .11) / .41) : 0;
+    film.style.setProperty("--title-opacity", title);
+    film.style.setProperty("--title-offset", motion.matches ? "0px" : ((1 - title) * 14) + "px");
+    if (currentCue !== cue) {
+      currentCue = cue;
+      narration.textContent = cue.text;
+    }
+    seek.value = position;
+    const seconds = Math.floor(position);
+    clock.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    if (render) render(hasStarted ? position : 2.8, cue.scene, hasStarted ? progress : .8, cue.beat, beatProgress);
+    film.dispatchEvent(new CustomEvent("openingframe", {
+      detail: { encounter: beats[cue.beat] === "enemy", riddle: beats[cue.beat] === "riddle", progress: beatProgress, reduced: motion.matches },
+    }));
+  }
+
+  function tick(now) {
+    position = Math.min(duration, (now - startedAt) / 1000);
+    draw();
+    if (position < duration) frame = requestAnimationFrame(tick);
+    else {
+      playing = false;
+      play.textContent = "もう一度";
+    }
+  }
+
+  play.addEventListener("click", () => {
+    if (playing) {
+      playing = false;
+      cancelAnimationFrame(frame);
+      play.textContent = "再開する";
+      return;
+    }
+    if (position >= duration) position = 0;
+    playing = true;
+    hasStarted = true;
+    startedAt = performance.now() - position * 1000;
+    play.textContent = "一時停止";
+    draw();
+    frame = requestAnimationFrame(tick);
+  });
+
+  seek.addEventListener("input", () => {
+    hasStarted = true;
+    position = Number(seek.value);
+    if (playing) startedAt = performance.now() - position * 1000;
+    else play.textContent = position >= duration ? "もう一度" : position > 0 ? "再開する" : "再生する";
+    draw();
+  });
+
+  async function prepare() {
+    try {
+      await Promise.all([still.decode(), chest.decode()]);
+      render = createRenderer();
+      if (render) film.dataset.webgl = "ready";
+    } catch (error) {
+      console.warn("Opening WebGL renderer unavailable", error);
+    }
+    draw();
+  }
+
+  canvas.addEventListener("webglcontextlost", event => {
+    event.preventDefault();
+    render = null;
+    delete film.dataset.webgl;
+  });
+  canvas.addEventListener("webglcontextrestored", prepare);
+  window.addEventListener("resize", draw);
+  const options = new URLSearchParams(location.search);
+  if (options.has("room")) {
+    film.dataset.embedded = "true";
+    hasStarted = true;
+    const start = Number(options.get("start"));
+    const roomDuration = Number(options.get("duration"));
+    if (start > 0 && roomDuration > 0) {
+      const advance = () => {
+        position = Math.min(duration, clamp((Date.now() - start) / roomDuration) * duration);
+        draw();
+        if (position < duration) requestAnimationFrame(advance);
+      };
+      advance();
+    } else {
+      draw();
+    }
+  } else {
+    draw();
+  }
+  prepare();
+</script>
+<script defer src="/js/roomOpening.js"></script>
+</body>
+</html>
