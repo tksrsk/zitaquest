@@ -1,62 +1,63 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400"></a></p>
+# ジタクエスト
 
-<p align="center">
-<a href="https://travis-ci.org/laravel/framework"><img src="https://travis-ci.org/laravel/framework.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+家の中の目印を探し、カメラで読み取って謎を解くブラウザゲームです。1人でも複数人でも遊べます。
 
-## About Laravel
+## 遊び方
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+1. **問題を作る** で問題文、回答、ヒントを登録します。
+2. **クエストを編集する** で、チェックポイントごとに問題と場所のヒントを設定します。探索の目印はQRか図柄です。図柄を登録する場合は **図柄を撮影** で模様を枠に合わせ、枠が緑になったら撮影します。既存の写真も選べます。チェックポイントを編集したら画面下の **保存** を押します。
+3. **探検する** からルームを作ります。プレイヤーは招待QRをスマホで読み、名前を入力して参加します。1人で遊ぶときも同じ手順です。ホストは参加者がそろってから開始します。
+4. 場所のヒントを頼りに目印を探します。QRのチェックポイントでは、誰かが読み取ると全員に問題が開きます。図柄のチェックポイントでは、参加者全員がそれぞれのカメラで図柄を見つけるとARバトルに進みます。
+5. ARバトルでは、図柄に重なって現れる守護者を狙い、光の玉を下に引いて離します。複数人なら交互に撃つと盾が壊れ、狙われた仲間を援護できます。1人なら自分の光弾で盾を壊し、敵の攻撃を止められます。守護者を倒すと問題が開き、正解すると次の目印に進みます。
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+管理画面では参加者ごとの進行を確認できます。同じブラウザとURLなら、作成済みのルームを一覧から開き直せます。問題や目印の設定を変えた場合は、新しいルームを作ると反映されます。
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+図柄の読み取りには MindAR 標準を使います。探索画面の右上にある **操作** から **MindAR ＋ 色補助** に切り替えられます。
 
-## Learning Laravel
+## 開発環境を起動する
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+Laravel 8 / PHP 8.0、MySQL、React / TypeScript、Laravel Mix を使っています。AR検出は MindAR、守護者の描画は Three.js です。
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains over 1500 video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+この手順では、Docker の外部ボリューム `project` にリポジトリが置かれている構成を使います。`docker-compose.override.yml` がなければサンプルをコピーし、設定変更はそこか `.env` に記載します。
 
-## Laravel Sponsors
+```sh
+test -f .env || cp .env.example .env
+test -f docker-compose.override.yml || cp docker-compose.override.example.yml docker-compose.override.yml
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the Laravel [Patreon page](https://patreon.com/taylorotwell).
+新しい環境では `.env` の `DB_HOST` を `mysql`、`REDIS_HOST` を `redis` に設定し、`DB_USERNAME` を `root` 以外のユーザー名にして `DB_PASSWORD` を設定します。既存のMySQLボリュームを使う場合は、作成済みユーザーの設定に合わせます。リポジトリの配置が既定の `Private/zitaquest` と異なる場合は、`ZITAQUEST_PROJECT_SUBPATH` にボリューム内の相対パスを指定します。
 
-### Premium Partners
+```sh
+docker compose run --rm --no-deps laravel.test composer install
+docker compose up -d
+docker compose exec laravel.test php artisan key:generate
+docker compose exec laravel.test php artisan migrate
+npm ci
+npm run dev
+```
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Cubet Techno Labs](https://cubettech.com)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[Many](https://www.many.co.uk)**
-- **[Webdock, Fast VPS Hosting](https://www.webdock.io/en)**
-- **[DevSquad](https://devsquad.com)**
-- **[Curotec](https://www.curotec.com/)**
-- **[OP.GG](https://op.gg)**
+`key:generate` は `APP_KEY` が空のときだけ実行します。MySQLの初期化中にマイグレーションが接続エラーになった場合は、MySQLが起動してから再実行してください。Webpack 4 のビルドで OpenSSL エラーが出る環境では、`NODE_OPTIONS=--openssl-legacy-provider npm run dev` を使えます。
 
-## Contributing
+ローカルの既定URLは `http://localhost:8080/` です。本番用のフロントエンドを作る場合は `npm run prod` を使います。
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### スマホからHTTPSで開く
 
-## Code of Conduct
+ライブカメラを使うには、スマホから信頼できるHTTPSで開く必要があります。Cloudflare Quick Tunnelを使う場合は、次のコマンドを実行します。
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+```sh
+docker compose up -d cloudflare
+docker compose logs --tail=30 cloudflare
+```
 
-## Security Vulnerabilities
+ログに表示された `https://…trycloudflare.com` をホストも開き、そこからルームを作ると、同じURLを使った招待QRが発行されます。Quick TunnelのURLは外部からアクセスでき、再起動すると変わります。
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+同じWi-Fi内でCaddyを使う場合は、`.env` の `ZITAQUEST_LAN_HOST` にDockerホストのLANアドレスを指定し、`docker compose up -d https` で起動します。スマホでCaddyのローカルCAを信頼したうえで、既定では `https://<ホストのLANアドレス>:8443/` を開きます。ホストが `localhost` からルームを作る運用なら、招待QR用のHTTPS URLを `ZITAQUEST_JOIN_ORIGIN` に設定できます。
 
-## License
+### テスト
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```sh
+docker compose exec -T laravel.test php artisan test
+npx tsc --noEmit
+```
+
+協力ルームのテストはSQLiteのインメモリDBを使います。
