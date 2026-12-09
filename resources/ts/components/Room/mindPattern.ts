@@ -46,6 +46,7 @@ export interface PatternAnchor {
   size: number;
   rotation: number[][];
   bearing: number;
+  facing: number;
 }
 
 export function placeVideoAnchor(video: HTMLVideoElement, anchor: PatternAnchor): PatternAnchor {
@@ -105,24 +106,25 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
     const markerSize = Math.min(image.naturalWidth, image.naturalHeight);
     const centerX = image.naturalWidth / 2;
     const centerY = image.naturalHeight / 2 - markerSize * .28;
-    const [x, y, depth] = pose.map(row => row[0] * centerX + row[1] * centerY - row[2] * markerSize * .2 + row[3]);
+    const [x, y, depth] = pose.map(row => row[0] * centerX + row[1] * centerY - row[2] * markerSize * .48 + row[3]);
     if (depth <= 0) return null;
     const focal = canvas.height / (2 * Math.tan(Math.PI / 8));
     const rotation = pose.map(row => row.slice(0, 3));
-    // Project the direction to the camera onto the marker's horizontal plane.
-    // Three's local +Z points out of the printed face, opposite to MindAR's +Z.
-    const bearing = Math.atan2(
-      -(rotation[0][0] * x + rotation[1][0] * y + rotation[2][0] * depth),
-      rotation[0][2] * x + rotation[1][2] * y + rotation[2][2] * depth,
-    );
+    const cameraX = -(rotation[0][0] * x + rotation[1][0] * y + rotation[2][0] * depth);
+    const cameraY = -(rotation[0][1] * x + rotation[1][1] * y + rotation[2][1] * depth);
+    const cameraZ = -(rotation[0][2] * x + rotation[1][2] * y + rotation[2][2] * depth);
+    const bearing = Math.atan2(cameraX, -cameraZ);
+    // The upright guardian faces the bottom edge of a marker laid on the floor.
+    const facing = Math.hypot(cameraX, cameraY) > markerSize * .1 ? Math.atan2(cameraX, cameraY) : 0;
     const center = {
       x: canvas.width / 2 + focal * x / depth,
       y: canvas.height / 2 + focal * y / depth,
       size: focal * markerSize * 1.5 / depth,
       rotation,
       bearing,
+      facing,
     };
-    return [center.x, center.y, center.size, center.bearing].every(Number.isFinite) ? center : null;
+    return [center.x, center.y, center.size, center.bearing, center.facing].every(Number.isFinite) ? center : null;
   }
 
   return {

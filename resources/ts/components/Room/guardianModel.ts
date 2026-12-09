@@ -102,6 +102,7 @@ export function createGuardianModel(canvas: HTMLCanvasElement) {
   const orientation = new THREE.Quaternion();
   const localFacing = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
+  const standing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
   function piece(geometry: THREE.BufferGeometry, material: THREE.Material,
     position: [number, number, number], scale: [number, number, number] = [1, 1, 1], group = guardian) {
@@ -166,7 +167,8 @@ export function createGuardianModel(canvas: HTMLCanvasElement) {
         // Convert from camera coordinates (+Y down, +Z away) to Three coordinates.
         rotationMatrix.set(x[0], -x[1], -x[2], 0, -y[0], y[1], y[2], 0, -z[0], z[1], z[2], 0, 0, 0, 0, 1);
         orientation.setFromRotationMatrix(rotationMatrix).normalize();
-        orientation.multiply(localFacing.setFromAxisAngle(up, bearing ?? 0));
+        // Stand on the marker plane, then turn around the guardian’s vertical axis.
+        orientation.multiply(standing).multiply(localFacing.setFromAxisAngle(up, bearing ?? 0));
         anchor.quaternion.slerp(orientation, blend);
       }
       guardian.rotation.set(-.08, rotation ? 0 : .23 + Math.sin(time * .62) * .14, 0);

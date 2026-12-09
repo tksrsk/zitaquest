@@ -294,7 +294,7 @@ export function Battle({ room, playerId, onMove, disabled, anchor, cameraLive }:
     direction = direction ?? (targetX - launcher.x) / flight;
     projectile.current = { aim: direction, flight, vertical, started: now, power };
     const error = (launcher.x + direction * flight - targetX) / 190;
-    move({ move: "shoot", chargeMs, bearing: anchor?.bearing, aim: Math.max(-4, Math.min(4, error)), shot: Date.now() + "-" + sequence.current++ });
+    move({ move: "shoot", chargeMs, bearing: anchor?.facing, aim: Math.max(-4, Math.min(4, error)), shot: Date.now() + "-" + sequence.current++ });
   };
   const pointAt = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
