@@ -675,3 +675,86 @@ body {
 
     button { min-height: 44px; }
 }
+
+.room-battle {
+    position: relative;
+    isolation: isolate;
+    min-height: 245px;
+    border-radius: .75rem;
+    background: radial-gradient(ellipse at 50% 47%, #70518e4f, #151531b8);
+    overflow: hidden;
+
+    .room-battle-controls { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    progress { width: min(140px, 45%); height: .65rem; accent-color: #ffa88b; }
+}
+
+.room-player-view > .room-battle {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    min-height: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.room-guardian {
+    position: absolute;
+    width: min(47%, 240px);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+
+    canvas { display: block; width: 100%; height: 100%; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .room-guardian canvas { animation: room-guardian-rise .75s ease-out both; }
+
+    @keyframes room-guardian-rise {
+        from { opacity: 0; transform: translateY(28%) scale(.35); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+}
+
+.room-player-view > .room-player-overlay { z-index: 1; pointer-events: none; }
+.room-player-overlay > * { pointer-events: auto; }
+.room-player-view .room-player-toolbar { z-index: 2; }
+.room-player-view .room-battle-targeted { box-shadow: inset 0 0 55px #fe517b9c; }
+
+.room-battle-hud, .room-battle-message, .room-battle-guide {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(90%, 24rem);
+    text-align: center;
+    pointer-events: none;
+}
+
+.room-battle-hud {
+    top: 7%;
+    display: grid;
+    justify-items: center;
+    gap: .25rem;
+    color: #fff5df;
+    text-shadow: 0 1px 5px #09071d;
+}
+
+.room-player-view .room-battle-hud { top: max(4.5rem, 10%); }
+.room-battle-hearts { display: flex; justify-content: center; flex-wrap: wrap; gap: .3rem .75rem; font-size: .85rem; }
+.room-battle-hearts b { color: #ffb187; }
+.room-battle-message, .room-battle-guide {
+    margin: 0;
+    padding: .45rem .6rem;
+    border-radius: .6rem;
+    color: #fff1cb;
+    background: #15152de8;
+    font-size: .85rem;
+}
+.room-battle-message { top: 60%; }
+.room-battle-guide { bottom: 6%; width: max-content; }
+.room-battle-retry {
+    position: absolute;
+    left: 50%;
+    bottom: 14%;
+    transform: translateX(-50%);
+}

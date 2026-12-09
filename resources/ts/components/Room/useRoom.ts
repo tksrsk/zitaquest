@@ -102,7 +102,7 @@ export function useRoom(roomId: string, session: RoomSession | null) {
     const current = previous.current;
     if (current && current.version >= next.version) return;
 
-    if (connected.current && current?.phase === "searching" && next.phase === "answering"
+    if (connected.current && current?.phase === "searching" && ["found", "battling", "answering"].includes(next.phase)
       && current.completed === next.completed) {
       setReveal(next.completed);
     }

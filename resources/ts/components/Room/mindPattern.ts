@@ -3,7 +3,7 @@ import { createColorLocator } from "./patternColors";
 interface MindController {
   addImageTargetsFromBuffer(buffer: ArrayBuffer): void;
   detect(input: HTMLCanvasElement): Promise<{ featurePoints: unknown[] }>;
-  match(points: unknown[], index: number): Promise<{ modelViewTransform: number[] | null }>;
+  match(points: unknown[], index: number): Promise<{ modelViewTransform: number[][] | null }>;
   dispose(): void;
 }
 
@@ -38,6 +38,21 @@ function loadMindImage() {
     throw error;
   });
   return loading;
+}
+
+export interface PatternAnchor {
+  x: number;
+  y: number;
+}
+
+export function placeVideoAnchor(video: HTMLVideoElement, anchor: PatternAnchor): PatternAnchor {
+  const scale = Math.max(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+  const w = video.videoWidth * scale;
+  const h = video.videoHeight * scale;
+  return {
+    x: .5 + (anchor.x - .5) * w / video.clientWidth,
+    y: .5 + (anchor.y - .5) * h / video.clientHeight,
+  };
 }
 
 export async function prepareMindPattern(image: HTMLImageElement, useColor: boolean) {
@@ -76,16 +91,22 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
   }
   let disposed = false;
   let pending = false;
-  async function detectsPattern() {
+  async function patternCenter(): Promise<PatternAnchor | null> {
     const { featurePoints } = await controller.detect(canvas);
-    if (disposed) return false;
-    const { modelViewTransform } = await controller.match(featurePoints, 0);
-    return !disposed && Boolean(modelViewTransform);
+    if (disposed) return null;
+    const { modelViewTransform: pose } = await controller.match(featurePoints, 0);
+    if (disposed || !pose) return null;
+
+    const [x, y, depth] = pose.map(row => row[0] * image.naturalWidth / 2 + row[1] * image.naturalHeight / 2 + row[3]);
+    if (depth <= 0) return null;
+    const focal = canvas.height / (2 * Math.tan(Math.PI / 8));
+    const center = { x: canvas.width / 2 + focal * x / depth, y: canvas.height / 2 + focal * y / depth };
+    return Number.isFinite(center.x) && Number.isFinite(center.y) ? center : null;
   }
 
   return {
-    async match(source: CanvasImageSource, width: number, height: number) {
-      if (disposed || pending || !width || !height) return false;
+    async locate(source: CanvasImageSource, width: number, height: number) {
+      if (disposed || pending || !width || !height) return null;
       const scale = Math.min(canvas.width / width, canvas.height / height);
       const w = width * scale;
       const h = height * scale;
@@ -94,12 +115,15 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
       context.drawImage(source, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       pending = true;
       try {
-        if (await detectsPattern()) return true;
-        if (disposed || !locateColor) return false;
+        const center = await patternCenter();
+        const left = (canvas.width - w) / 2;
+        const top = (canvas.height - h) / 2;
+        if (center) return { x: (center.x - left) / w, y: (center.y - top) / h };
+        if (disposed || !locateColor) return null;
 
         // Use the palette to position a second crop, then verify its original texture.
         const region = locateColor(canvas, canvas.width, canvas.height);
-        if (!region) return false;
+        if (!region) return null;
         context.fillStyle = "#000";
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.drawImage(source,
@@ -107,7 +131,12 @@ export async function prepareMindPattern(image: HTMLImageElement, useColor: bool
           (region.y - (canvas.height - h) / 2) / scale,
           region.width / scale, region.height / scale,
           canvas.width / 4, canvas.height / 4, canvas.width / 2, canvas.height / 2);
-        return await detectsPattern();
+        const cropped = await patternCenter();
+        if (!cropped) return null;
+        return {
+          x: (region.x - left + (cropped.x / canvas.width - .25) * 2 * region.width) / w,
+          y: (region.y - top + (cropped.y / canvas.height - .25) * 2 * region.height) / h,
+        };
       } finally {
         pending = false;
         if (disposed) controller.dispose();

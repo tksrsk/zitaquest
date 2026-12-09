@@ -35,5 +35,6 @@ Route::prefix('rooms')->group(function () {
         ->whereNumber('checkpoint');
     Route::post('{room}/image-found', [App\Http\Controllers\RoomController::class, 'imageFound']);
     Route::post('{room}/find', [App\Http\Controllers\RoomController::class, 'find']);
+    Route::post('{room}/battle', [App\Http\Controllers\RoomController::class, 'battle']);
     Route::post('{room}/answer', [App\Http\Controllers\RoomController::class, 'answer']);
 });

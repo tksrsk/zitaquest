@@ -142,8 +142,8 @@ class CooperativeRoomTest extends TestCase
             ->assertStatus(409)->assertJsonPath('room.phase', 'searching');
 
         $found = $this->callRoom('POST', $base . '/image-found', $haru, ['checkpoint' => 0])
-            ->assertOk()->assertJsonPath('room.question', '隠された問題')
-            ->assertJsonPath('room.phase', 'answering')->assertJsonPath('room.canAnswer', false)->json('room');
+            ->assertOk()->assertJsonPath('room.question', null)
+            ->assertJsonPath('room.phase', 'found')->assertJsonPath('room.canAnswer', false)->json('room');
         $this->callRoom('POST', $base . '/image-found', $haru, ['checkpoint' => 0])
             ->assertOk()->assertJsonPath('room.version', $found['version']);
         $this->callRoom('GET', $base, $mio)->assertOk()->assertJsonPath('room.question', null)
@@ -153,13 +153,64 @@ class CooperativeRoomTest extends TestCase
         $this->callRoom('POST', $base . '/answer', $haru, ['version' => $found['version'], 'answer' => 'かさ'])
             ->assertStatus(409)->assertJsonPath('room.completed', 0);
 
-        $bothFound = $this->callRoom('POST', $base . '/image-found', $mio, ['checkpoint' => 0])
-            ->assertOk()->assertJsonPath('room.question', '隠された問題')
-            ->assertJsonPath('room.finder', 'ミオ')->assertJsonPath('room.canAnswer', true)->json('room');
-        $this->callRoom('POST', $base . '/answer', $haru, ['version' => $bothFound['version'], 'answer' => 'かさ'])
+        $this->callRoom('POST', $base . '/image-found', $mio, ['checkpoint' => 0])
+            ->assertOk()->assertJsonPath('room.question', null)->assertJsonPath('room.phase', 'battling')
+            ->assertJsonPath('room.finder', 'ミオ')->assertJsonPath('room.battle.hp', 6);
+        $shot = ['move' => 'shoot', 'checkpoint' => 0, 'attempt' => 1, 'aim' => 0, 'shot' => 'one'];
+        $this->callRoom('POST', $base . '/battle', $host['token'], $shot)->assertForbidden();
+        $this->callRoom('POST', $base . '/battle', $haru, $shot)
+            ->assertOk()->assertJsonPath('room.battle.hp', 5);
+        $this->callRoom('POST', $base . '/battle', $haru, $shot)
+            ->assertOk()->assertJsonPath('room.battle.hp', 5);
+        $this->travelTo(now()->addSecond());
+        $this->callRoom('POST', $base . '/battle', $haru, array_replace($shot, ['shot' => 'blocked']))
+            ->assertOk()->assertJsonPath('room.battle.event', 'blocked')->assertJsonPath('room.battle.hp', 5);
+
+        $this->travelTo(now()->addSeconds(6));
+        $this->callRoom('GET', $base, $haru)->assertOk()->assertJsonPath('room.battle.event', 'aim');
+        $this->callRoom('POST', $base . '/battle', $mio, array_replace($shot, ['shot' => 'rescue']))
+            ->assertOk()->assertJsonPath('room.battle.event', 'rescue')
+            ->assertJsonPath('room.battle.target', null)->assertJsonPath('room.battle.hp', 4);
+
+        foreach ([$haru, $mio, $haru, $mio] as $i => $token) {
+            $this->travelTo(now()->addSecond());
+            $result = $this->callRoom('POST', $base . '/battle', $token, array_replace($shot, ['shot' => 'hit-' . $i]))
+                ->assertOk()->assertJsonPath('room.battle.hp', 3 - $i);
+        }
+
+        $result->assertJsonPath('room.phase', 'answering')->assertJsonPath('room.question', '隠された問題')
+            ->assertJsonPath('room.canAnswer', true);
+        $this->callRoom('GET', $base, $haru)->assertOk()->assertJsonPath('room.question', '隠された問題');
+        $this->callRoom('POST', $base . '/answer', $haru, ['version' => $result->json('room.version'), 'answer' => 'かさ'])
             ->assertOk()->assertJsonPath('room.phase', 'finished');
+        $this->travelBack();
         $this->callRoom('POST', $base . '/image-found', $mio, ['checkpoint' => 0])
             ->assertStatus(409)->assertJsonPath('room.phase', 'finished');
+    }
+
+    public function test_solo_player_can_break_the_shield_and_interrupt_the_guardian()
+    {
+        $quest = $this->checkpoint(1, '玄関', 'existing-qr', '隠された問題', 'かさ');
+        $quest->update(['image_target' => 'data:image/jpeg;base64,registered-image']);
+        $host = $this->postJson('/api/rooms')->assertCreated()->json();
+        $base = '/api/rooms/' . $host['room']['id'];
+        $player = $this->postJson($base . '/join', ['name' => 'ハル'])->assertCreated()->json('token');
+        $this->callRoom('POST', $base . '/start', $host['token'])->assertOk();
+        $this->callRoom('POST', $base . '/image-found', $player, ['checkpoint' => 0])
+            ->assertOk()->assertJsonPath('room.phase', 'battling')->assertJsonPath('room.question', null);
+
+        for ($i = 0; $i < 6; $i++) {
+            $this->travelTo(now()->addSeconds($i === 1 ? 6 : 1));
+            $result = $this->callRoom('POST', $base . '/battle', $player, [
+                'checkpoint' => 0, 'attempt' => 1, 'move' => 'shoot', 'aim' => 0, 'shot' => 'solo-' . $i,
+            ])->assertOk()->assertJsonPath('room.battle.hp', 5 - $i);
+            if ($i === 1) {
+                $result->assertJsonPath('room.battle.event', 'interrupt')->assertJsonPath('room.battle.target', null);
+            }
+        }
+
+        $result->assertJsonPath('room.phase', 'answering')->assertJsonPath('room.question', '隠された問題');
+        $this->travelBack();
     }
 
     public function test_quest_rejects_invalid_image_data()

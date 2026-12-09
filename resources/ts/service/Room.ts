@@ -1,8 +1,18 @@
 import { HttpService } from "./Http";
 
+export interface RoomBattle {
+  attempt: number;
+  hp: number;
+  players: Record<number, number>;
+  target: number | null;
+  actor: number | null;
+  event: "start" | "aim" | "hurt" | "miss" | "blocked" | "rescue" | "interrupt" | "hit";
+  status: "active" | "lost" | "won";
+}
+
 export interface RoomState {
   id: string;
-  phase: "waiting" | "searching" | "answering" | "finished";
+  phase: "waiting" | "searching" | "found" | "battling" | "answering" | "finished";
   version: number;
   completed: number;
   total: number;
@@ -12,6 +22,7 @@ export interface RoomState {
   question: string | null;
   hint: string | null;
   finder: string | null;
+  battle?: RoomBattle | null;
   players: Array<{ id: number; name: string; found: boolean }>;
 }
 
@@ -24,7 +35,7 @@ interface RoomResponse {
   room: RoomState;
 }
 
-export type RoomAction = "start" | "find" | "image-found" | "answer";
+export type RoomAction = "start" | "find" | "image-found" | "battle" | "answer";
 
 export class RoomService extends HttpService {
   async create() {

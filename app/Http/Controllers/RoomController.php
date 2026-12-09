@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Quest;
 use App\Models\Room;
+use App\Support\RoomBattle;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -66,6 +67,17 @@ class RoomController extends Controller
         $player = $host ? null : $this->player($request, $room);
         abort_unless($host || $player, 403);
 
+        if ($room->phase === 'battling' && $room->battle['status'] === 'active' && $this->battleTime() >= $room->battle['nextAt']) {
+            $room = DB::transaction(function () use ($room) {
+                $room = $this->lock($room);
+                if ($room->phase === 'battling') {
+                    $this->saveBattle($room, RoomBattle::tick($room->battle, $this->battleTime()));
+                }
+
+                return $room;
+            });
+        }
+
         return response()->json(['room' => $this->snapshot($room, $player->id ?? null)])
             ->header('Cache-Control', 'private, no-store');
     }
@@ -111,7 +123,7 @@ class RoomController extends Controller
     public function imageTarget(Request $request, Room $room, int $checkpoint)
     {
         abort_unless($this->player($request, $room), 403);
-        abort_unless($room->checkpoint_index === $checkpoint && $room->phase === 'searching', 404);
+        abort_unless($room->checkpoint_index === $checkpoint && in_array($room->phase, ['searching', 'battling'], true), 404);
 
         $target = $room->checkpoints[$checkpoint]['image_target'] ?? null;
         abort_unless($target, 404);
@@ -142,13 +154,64 @@ class RoomController extends Controller
             if (! $members->where(function ($query) use ($index) {
                 $query->whereNull('found_checkpoint')->orWhere('found_checkpoint', '!=', $index);
             })->exists()) {
-                $room->phase = 'answering';
+                $ids = $this->players($room)->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all();
+                $room->phase = 'battling';
+                $room->battle = RoomBattle::start($ids, $this->battleTime());
             }
             $room->version++;
             $room->save();
 
             return ['room' => $this->snapshot($room, $player->id)];
         });
+    }
+
+    public function battle(Request $request, Room $room)
+    {
+        $player = $this->player($request, $room);
+        abort_unless($player, 403);
+        $input = $request->validate([
+            'checkpoint' => 'required|integer|min:0',
+            'attempt' => 'required|integer|min:1',
+            'move' => 'required|in:shoot,retry',
+            'aim' => 'required_if:move,shoot|numeric|between:-4,4',
+            'shot' => 'required_if:move,shoot|string|max:40',
+        ]);
+
+        return DB::transaction(function () use ($room, $player, $input) {
+            $room = $this->lock($room);
+            if ($room->phase !== 'battling' || $room->checkpoint_index !== (int) $input['checkpoint']
+                || $room->battle['attempt'] !== (int) $input['attempt']) {
+                return $this->conflict($room, $player->id);
+            }
+
+            $now = $this->battleTime();
+            $battle = RoomBattle::tick($room->battle, $now);
+            if ($input['move'] === 'retry' && $battle['status'] === 'lost') {
+                $battle = RoomBattle::start(array_keys($battle['players']), $now, $battle['attempt'] + 1);
+            } elseif ($input['move'] === 'shoot') {
+                $battle = RoomBattle::shoot($battle, (int) $player->id, (float) $input['aim'], $input['shot'], $now);
+            }
+
+            $this->saveBattle($room, $battle);
+            return ['room' => $this->snapshot($room, $player->id)];
+        });
+    }
+
+    private function battleTime(): int
+    {
+        return (int) now()->getPreciseTimestamp(3);
+    }
+
+    private function saveBattle(Room $room, array $battle): void
+    {
+        if ($battle === $room->battle) return;
+
+        $room->battle = $battle;
+        if ($battle['status'] === 'won') {
+            $room->phase = 'answering';
+        }
+        $room->version++;
+        $room->save();
     }
 
     public function answer(Request $request, Room $room)
@@ -191,6 +254,7 @@ class RoomController extends Controller
                 $room->checkpoint_index++;
                 $room->phase = $room->checkpoint_index < count($room->checkpoints) ? 'searching' : 'finished';
                 $room->finder = null;
+                $room->battle = null;
             }
 
             $room->version++;
@@ -232,7 +296,7 @@ class RoomController extends Controller
 
     private function isImageRound(Room $room): bool
     {
-        return in_array($room->phase, ['searching', 'answering'], true)
+        return in_array($room->phase, ['searching', 'battling', 'answering'], true)
             && !empty($room->checkpoints[$room->checkpoint_index]['image_target']);
     }
 
@@ -260,8 +324,12 @@ class RoomController extends Controller
         $found = $image && ($playerId === null
             ? $players->contains('found', true)
             : $players->contains(fn ($player) => $player['id'] === $playerId && $player['found']));
-        $phase = $found && $playerId !== null ? 'answering' : $room->phase;
-        $showQuestion = $room->phase === 'answering' || $found;
+        $phase = $room->phase === 'searching' && $found && $playerId !== null ? 'found' : $room->phase;
+        $showQuestion = $room->phase === 'answering';
+        $battle = in_array($room->phase, ['battling', 'answering'], true) ? $room->battle : null;
+        if ($battle !== null) {
+            unset($battle['shots'], $battle['turn']);
+        }
 
         return [
             'id' => $room->id,
@@ -275,6 +343,7 @@ class RoomController extends Controller
             'question' => $showQuestion ? $checkpoint['question'] : null,
             'hint' => $showQuestion ? $checkpoint['hint'] : null,
             'finder' => $room->finder,
+            'battle' => $battle,
             'players' => $players,
         ];
     }

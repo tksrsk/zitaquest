@@ -2,6 +2,7 @@ import React, { ChangeEvent, FormEvent, useEffect, useRef, useState } from "reac
 import { Link, useHistory, useParams } from "react-router-dom";
 import QRCode from "qrcode.react";
 import { RoomAction, RoomSession, RoomState, roomError } from "../../service/Room";
+import { Battle } from "./Battle";
 import { Shell } from "./Shell";
 import { CLEAR_DURATION, CLEAR_RESULT_DELAY, ExplorationStage, FOUND_DURATION } from "./ExplorationStage";
 import { loadPatternImage } from "./imagePattern";
@@ -15,7 +16,7 @@ function Status({ connection }: { connection: string }) {
 }
 
 function Progress({ room }: { room: RoomState }) {
-  return <p className="room-tag">見つけた目印 {room.completed + Number(room.phase === "answering")} / {room.total}</p>;
+  return <p className="room-tag">見つけた目印 {room.completed + Number(["found", "battling", "answering"].includes(room.phase))} / {room.total}</p>;
 }
 
 function useReveal(active: boolean, duration = 780) {
@@ -55,13 +56,19 @@ function ClearResult({ total, intro, animate }: { total: number; intro: boolean;
 
 function Projection({ room, opening }: { room: RoomState; opening: boolean }) {
   if (room.phase === "waiting") return <div className="room-rune"><strong>開始を待っています</strong></div>;
+  if (room.phase === "found") return (
+    <div className="room-rune" role="status">
+      <span>図柄を発見！</span>
+      <strong>{opening ? "守護者が目を覚ます…" : "仲間が図柄を見つけるのを待とう"}</strong>
+    </div>
+  );
   if (room.phase === "searching") {
     return <div className="room-rune"><span>つぎの場所</span><strong>{room.place}</strong></div>;
   }
 
   return (
     <div className="room-rune" aria-live="polite">
-      <span>{room.mode === "image" ? "図柄を発見！" : room.finder + " がQRを見つけた！"}</span>
+      <span>{room.battle?.status === "won" ? "守護者を撃破！" : room.mode === "image" ? "図柄を発見！" : room.finder + " がQRを見つけた！"}</span>
       <strong>{opening ? "謎がひらく…" : room.question}</strong>
     </div>
   );
@@ -223,17 +230,19 @@ function Host({ id }: { id: string }) {
             {room.players.length ? (
               <div className="room-players">
                 {room.players.map(player => {
-                  const perspective: RoomState = room.mode === "image"
-                    ? { ...room, phase: player.found ? "answering" : "searching" }
+                  const perspective: RoomState = room.mode === "image" && room.phase === "searching" && player.found
+                    ? { ...room, phase: "found" }
                     : room;
                   return (
                     <article className="room-preview" key={player.id}>
                       <h3>{player.name}</h3>
+                      {room.phase === "battling" && room.battle ? <Battle room={room} playerId={player.id} /> : (
                       <ExplorationStage mode={finished ? "clear" : stageMode(perspective.phase)} animate={finished ? cleared : opening}>
                         {finished
                           ? <ClearResult total={room.total} intro={showingIntro} animate={cleared} />
                           : <Projection room={perspective} opening={opening} />}
                       </ExplorationStage>
+                      )}
                     </article>
                   );
                 })}
@@ -267,7 +276,8 @@ function PlayerRoom({ id }: { id: string }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const sending = useRef(false);
   const imageCheckpoint = room?.mode === "image";
-  const opening = useReveal(Boolean(room?.phase === "answering" && reveal === room.completed), imageCheckpoint ? FOUND_DURATION : undefined);
+  const opening = useReveal(Boolean(room && ["found", "battling", "answering"].includes(room.phase)
+    && reveal === room.completed), imageCheckpoint ? FOUND_DURATION : undefined);
   const finished = room?.phase === "finished";
   const { celebrating, showingIntro } = useClearPresentation(finished, cleared);
 
@@ -288,11 +298,13 @@ function PlayerRoom({ id }: { id: string }) {
 
   const isImage = room?.mode === "image";
   const searching = room?.phase === "searching";
-  const pattern = usePattern(id, session?.token, room?.completed ?? 0, searching && isImage, patternMode);
+  const battling = room?.phase === "battling" && Boolean(room.battle);
+  const pattern = usePattern(id, session?.token, room?.completed ?? 0,
+    isImage && (searching || room?.phase === "found" || battling), patternMode);
   const target = pattern.current;
   const targetReady = !isImage || Boolean(target?.match);
   const camera = useCamera(
-    searching || room?.phase === "answering" || celebrating,
+    searching || room?.phase === "found" || room?.phase === "battling" || room?.phase === "answering" || celebrating,
     searching && targetReady,
     async code => {
       if (room?.phase !== "searching") return;
@@ -301,6 +313,22 @@ function PlayerRoom({ id }: { id: string }) {
     },
     isImage ? target?.scan : undefined,
   );
+
+  useEffect(() => {
+    const locate = target?.locate;
+    if ((!battling && room?.phase !== "found") || !camera.live || !locate) return;
+    let stopped = false;
+    let timer: number;
+    const update = async () => {
+      if (camera.video.current) await locate(camera.video.current);
+      if (!stopped) timer = window.setTimeout(update, 270);
+    };
+    update();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [battling, room?.phase, camera.live, camera.video, target?.locate]);
 
   const scanPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -387,7 +415,7 @@ function PlayerRoom({ id }: { id: string }) {
       </ExplorationStage>
       <div className="room-player-toolbar">
         {room && <Progress room={room} />}
-        {room && (searching || (answering && (camera.available || room.hint))) && (
+        {room && (searching || ((answering || battling) && (camera.available || room.hint))) && (
           <details ref={menu} className="room-player-menu" onKeyDown={event => {
             if (event.key === "Escape") {
               menu.current?.removeAttribute("open");
@@ -428,7 +456,7 @@ function PlayerRoom({ id }: { id: string }) {
                   menu.current?.querySelector("summary")?.focus();
                 }}>{hint ? "ヒントをとじる" : "ヒントをみる"}</button>
               )}
-              {answering && camera.available && !camera.live && (
+              {(answering || battling) && camera.available && !camera.live && (
                 <button type="button" className="room-secondary" disabled={camera.opening}
                   onClick={camera.needsPlayback ? camera.resume : camera.open}>
                   {camera.opening ? "カメラを準備中…" : camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
@@ -438,10 +466,19 @@ function PlayerRoom({ id }: { id: string }) {
           </details>
         )}
       </div>
+      {battling && room && !opening && <Battle key={room.completed + "-" + room.battle?.attempt}
+        room={room} playerId={session.playerId} anchor={pattern.anchor} cameraLive={camera.live}
+        disabled={busy || Boolean(connection)} onMove={payload => send("battle", payload)} />}
       <div className="room-player-overlay">
         <Status connection={connection} />
         {!room && !connection && <p role="status">ルームに接続中…</p>}
-        {room && !finished && (
+        {battling && opening && <p role="status">守護者が現れた！</p>}
+        {battling && !opening && !camera.live && camera.available && (
+          <button type="button" onClick={camera.needsPlayback ? camera.resume : camera.open} disabled={camera.opening}>
+            {camera.needsPlayback ? "映像を表示する" : "カメラをひらく"}
+          </button>
+        )}
+        {room && !finished && !battling && (
           <div className={answering && !opening && imageCheckpoint && reveal === room.completed ? "room-result-entrance" : undefined}>
             <Projection room={room} opening={opening} />
           </div>

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadPatternImage } from "./imagePattern";
-import { prepareMindPattern } from "./mindPattern";
+import { PatternAnchor, placeVideoAnchor, prepareMindPattern } from "./mindPattern";
 import { roomService } from "./useRoom";
 
 export const patternModeLabels = {
@@ -17,9 +17,17 @@ export function usePattern(id: string, token: string | undefined, checkpoint: nu
     mode: PatternMode;
     match?: MatchPattern;
     scan?: (video: HTMLVideoElement) => Promise<boolean>;
+    locate?: (video: HTMLVideoElement) => Promise<boolean>;
     failed?: boolean;
   }>();
   const [attempt, setAttempt] = useState(0);
+  const anchor = useRef<PatternAnchor | null>(null);
+  const [position, setPosition] = useState<{ checkpoint: number; anchor: PatternAnchor }>();
+  const targetCheckpoint = useRef(checkpoint);
+  if (targetCheckpoint.current !== checkpoint) {
+    targetCheckpoint.current = checkpoint;
+    anchor.current = null;
+  }
 
   useEffect(() => {
     if (!searching || !token) return;
@@ -33,21 +41,38 @@ export function usePattern(id: string, token: string | undefined, checkpoint: nu
         detector.dispose();
         return;
       }
-      const { match } = detector;
       dispose = detector.dispose;
+      let misses = 0;
+      const locate = async (video: HTMLVideoElement) => {
+        if (!video.clientWidth || !video.clientHeight || video.readyState < 2) return false;
+        try {
+          const hit = await detector.locate(video, video.videoWidth, video.videoHeight);
+          if (canceled) return false;
+          if (!hit) {
+            if (++misses >= 4 && anchor.current) {
+              anchor.current = null;
+              setPosition(undefined);
+            }
+            return false;
+          }
+          misses = 0;
+          const projected = placeVideoAnchor(video, hit);
+          const previous = anchor.current;
+          const next = previous ? { x: previous.x * .3 + projected.x * .7, y: previous.y * .3 + projected.y * .7 } : projected;
+          anchor.current = next;
+          setPosition({ checkpoint, anchor: next });
+          return true;
+        } catch {
+          if (!canceled) setState({ checkpoint, mode, failed: true });
+          return false;
+        }
+      };
       setState({
         checkpoint,
         mode,
-        match,
-        async scan(video) {
-          try {
-            const found = await match(video, video.videoWidth, video.videoHeight);
-            return !canceled && found;
-          } catch {
-            if (!canceled) setState({ checkpoint, mode, failed: true });
-            return false;
-          }
-        },
+        match: async (source, width, height) => Boolean(await detector.locate(source, width, height)),
+        scan: locate,
+        locate,
       });
     }).catch(() => {
       if (!canceled) setState({ checkpoint, mode, failed: true });
@@ -59,6 +84,7 @@ export function usePattern(id: string, token: string | undefined, checkpoint: nu
   }, [searching, token, id, checkpoint, attempt, mode]);
 
   return {
+    anchor: position?.checkpoint === checkpoint ? position.anchor : null,
     current: state?.checkpoint === checkpoint && state.mode === mode ? state : undefined,
     retry: () => setAttempt(count => count + 1),
   };
